@@ -1,3 +1,4 @@
+import DBFUpload from './components/DBFUpload'
 import './App.css'
 
 function App() {
@@ -12,11 +13,12 @@ function App() {
             Kiroween 2026 Resurrection Category — Secure browser-based legacy data modernization
           </p>
           <div className="mt-4 text-sm text-slate-500">
-            Version 0.1.0 • Project setup complete • No data leaves your browser
+            Version 0.1.0 • DBF parser foundation verified • No data leaves your browser
           </div>
         </header>
 
         <main className="bg-white rounded-xl shadow-lg p-6 md:p-8">
+          <DBFUpload />
           <div className="mb-8">
             <h2 className="text-2xl font-semibold text-slate-800 mb-4">Project Status</h2>
             <div className="space-y-4">
@@ -36,7 +38,7 @@ function App() {
                   <span className="font-medium text-blue-800">Next Steps</span>
                 </div>
                 <ul className="mt-2 space-y-1 text-blue-700">
-                  <li>• Task 1.2: Core DBF Parser Implementation</li>
+                  <li>• Task 1.2: Parser foundation committed; compatibility checks pending</li>
                   <li>• Task 1.3: File Upload and Validation UI</li>
                   <li>• Task 1.4: Synthetic Data Generation</li>
                   <li>• Task 1.5: Schema Inspector Component</li>
@@ -49,8 +51,9 @@ function App() {
                   <span className="font-medium text-yellow-800">Security Notice</span>
                 </div>
                 <p className="mt-2 text-yellow-700">
-                  All processing occurs in-browser. No source data is transmitted externally. Only
-                  dBase III (0x03) and dBase IV (0x04) DBF files are supported.
+                  All processing occurs in-browser. No source data is transmitted externally.
+                  Current parser coverage is limited to tested 32-byte-descriptor DBF layouts. Full
+                  dBASE IV compatibility is not yet verified.
                 </p>
               </div>
             </div>
