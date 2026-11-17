@@ -154,7 +154,7 @@ export default function DBFUpload() {
       </p>
 
       <p className="mt-2 text-xs text-slate-500">
-        Background parsing for larger files and the synthetic demo bundle are still pending.
+        Background parsing for larger files is still pending.
       </p>
 
       {state.parsing && (

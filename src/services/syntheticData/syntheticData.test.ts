@@ -152,7 +152,7 @@ describe('synthetic DBF bundle', () => {
       expect(committed.equals(Buffer.from(bytes)), fileName).toBe(true)
     }
     const doc = readFileSync(join(process.cwd(), 'docs', 'synthetic-data-schema.md'), 'utf8')
-    expect(doc).toBe(renderSchemaReference() + '\n')
+    expect(doc).toBe(renderSchemaReference().trimEnd() + '\n')
   })
 
   it('documents every field and the monetary unit in the schema reference', () => {
