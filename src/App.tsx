@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import DBFUpload from './components/DBFUpload'
+import MappingEditor from './components/MappingEditor'
 import SchemaInspector from './components/SchemaInspector'
 import type { ParsedFile } from './types/schema'
 import SampleDataLoader from './components/SampleDataLoader'
@@ -21,7 +22,16 @@ function App() {
     })
   }, [])
 
-  const addParsedFile = useCallback((file: ParsedFile) => addParsedFiles([file]), [addParsedFiles])
+  // Trust is assigned here, by which loading action produced the file, never from its contents.
+  const addSampleFiles = useCallback(
+    (incoming: ParsedFile[]) =>
+      addParsedFiles(incoming.map(f => ({ ...f, origin: 'bundled-synthetic' as const }))),
+    [addParsedFiles]
+  )
+  const addParsedFile = useCallback(
+    (file: ParsedFile) => addParsedFiles([{ ...file, origin: 'manual-upload' as const }]),
+    [addParsedFiles]
+  )
   const clearParsedFiles = useCallback(() => setParsedFiles([]), [])
 
   return (
@@ -40,9 +50,10 @@ function App() {
         </header>
 
         <main className="bg-white rounded-xl shadow-lg p-6 md:p-8">
-          <SampleDataLoader onFilesParsed={addParsedFiles} />
+          <SampleDataLoader onFilesParsed={addSampleFiles} />
           <DBFUpload onFileParsed={addParsedFile} />
           <SchemaInspector files={parsedFiles} onClear={clearParsedFiles} />
+          <MappingEditor files={parsedFiles} />
           <div className="mb-8">
             <h2 className="text-2xl font-semibold text-slate-800 mb-4">Project Status</h2>
             <div className="space-y-4">

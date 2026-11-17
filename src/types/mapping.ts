@@ -28,7 +28,11 @@ export type FieldRole = 'identifier' | 'monetary' | 'general'
  */
 export type MonetaryDenomination = 'minor-units' | 'major-units' | 'unconfirmed'
 
+export type DenominationSource = 'synthetic-schema-match' | 'user-confirmed' | 'unconfirmed'
+
 export interface MonetaryMapping {
+  /** Set by the Mapping Editor once a confirmation exists. */
+  denominationSource?: DenominationSource
   denomination: MonetaryDenomination
   /** 'none' = keep value unchanged. 'multiply-by-100' = exact integer/decimal-string conversion. */
   conversion: 'none' | 'multiply-by-100' | 'blocked'
@@ -127,4 +131,56 @@ export interface AIMergeResult {
   mappings: FieldMapping[]
   accepted: string[]
   rejected: { fieldName: string; reason: string }[]
+}
+
+/** In-memory audit record of how a table's monetary denomination was established. */
+export interface DenominationConfirmation {
+  denomination: 'minor-units' | 'major-units'
+  /** 'synthetic-schema-match' requires BOTH the trusted bundled origin and an exact schema match. */
+  denominationSource: 'synthetic-schema-match' | 'user-confirmed'
+  fileOrigin: import('./schema').FileOrigin | 'unknown'
+  /** ISO timestamp of a user confirmation; null for the automatic trusted-bundle case. */
+  confirmedAt: string | null
+}
+
+export interface FieldEdit {
+  modernName?: string
+  targetType?: TargetType
+  nullable?: boolean
+  transformationNote?: string
+}
+
+export interface TableEditState {
+  confirmation: DenominationConfirmation | null
+  /** Radio selection not yet confirmed. */
+  pendingDenomination?: 'minor-units' | 'major-units'
+  /** Keyed by legacy field name. */
+  edits: Record<string, FieldEdit>
+}
+
+export interface FieldErrors {
+  name: string[]
+  targetType: string[]
+  note: string[]
+}
+
+export interface EditedField {
+  mapping: FieldMapping
+  baseline: FieldMapping
+  editedKeys: (keyof FieldEdit)[]
+  errors: FieldErrors
+  allowedTypes: TargetType[]
+}
+
+export interface EditedTable {
+  fileName: string
+  tableName: string
+  fields: EditedField[]
+  confirmation: DenominationConfirmation | null
+  /** True when the file has monetary-amount fields. */
+  hasMonetaryFields: boolean
+  /** True when the trusted bundled-synthetic action supplied the denomination. */
+  autoTrusted: boolean
+  blockers: string[]
+  canProceed: boolean
 }

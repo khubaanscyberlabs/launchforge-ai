@@ -229,14 +229,15 @@ type MonetaryDenomination = 'minor-units' | 'major-units' | 'unconfirmed';
 
 interface MonetaryMapping {
   denomination: MonetaryDenomination;
-  // PLANNED (Task 2.3 Mapping Editor, audit workflow). NOT implemented by the current Mapping Engine:
+  // Mapping Engine core does not set this. The Mapping Editor (Task 2.3) records it in memory:
   denominationSource?: 'synthetic-schema-match' | 'user-confirmed' | 'unconfirmed';
   conversion: 'none' | 'multiply-by-100' | 'blocked'; // multiply-by-100 = exact decimal-string shift, never floating-point
   requiresConfirmation: boolean;
 }
 // Implementation status (Task 2.1): `denomination`, `conversion` and `requiresConfirmation` are implemented.
-// `denominationSource` is required metadata for the future user-confirmation and audit workflow and must be
-// recorded when a denomination is confirmed. It remains a required auditability feature; it is not yet built.
+// `denominationSource` is audit metadata recorded by the Mapping Editor (in memory only; persistence and the
+// approval workflow are later tasks). 'synthetic-schema-match' requires BOTH the trusted bundled-synthetic
+// loading action AND an exact schema match; a manually uploaded file is always 'unconfirmed' until the user confirms.
 
 interface AIRecommender {
   isAvailable(): Promise<boolean>;

@@ -5,7 +5,16 @@
 
 import type { DBFHeader, DBFRecord, FieldDescriptor } from './dbf'
 
+/**
+ * Where a parsed file came from. It is assigned by application code at the handoff point, never
+ * read from the file's name, schema or contents. Only 'bundled-synthetic' (the trusted
+ * "Load Sample Data" action) can receive the synthetic minor-unit denomination automatically.
+ */
+export type FileOrigin = 'bundled-synthetic' | 'manual-upload'
+
 export interface ParsedFile {
+  /** Undefined is treated as untrusted. */
+  origin?: FileOrigin
   fileName: string
   header: DBFHeader
   descriptors: FieldDescriptor[]

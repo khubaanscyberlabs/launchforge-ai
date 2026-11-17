@@ -269,7 +269,11 @@ describe('state handoff in App', () => {
       })
       await screen.findByText(i === 0 ? /6 files loaded/ : /6 files loaded/)
     }
-    expect(screen.getByRole('option', { name: 'manual.dbf' })).toBeInTheDocument()
+    expect(
+      within(screen.getByLabelText('Select file to inspect')).getByRole('option', {
+        name: 'manual.dbf'
+      })
+    ).toBeInTheDocument()
     expect(screen.getByText(/Total records: 347/)).toBeInTheDocument()
   })
 
