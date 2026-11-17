@@ -99,7 +99,9 @@ This document outlines the implementation tasks for LaunchForge AI — Legacy Re
 **Acceptance Criteria:**
 - [ ] Implement `MappingEngine` interface from Design doc
 - [ ] Create deterministic mapping rules: C→string, N(decimal=0)→integer, N(decimal>0)→decimal, D→date, L→boolean, M→null
-- [ ] Add monetary field default handling (integer type with minor unit multiplier note)
+- [ ] Add monetary field handling per Requirement 4.5: values already in integer minor units are preserved without scaling (no automatic ×100)
+- [ ] Block monetary conversion until the denomination (`minor-units` or `major-units`) is explicitly confirmed; unknown imported files default to `unconfirmed`
+- [ ] Allow confirmed major-unit values only exact decimal-string conversion to integer minor units with precision validation; block unsupported or ambiguous monetary transformations and never treat identifier fields as money
 - [ ] Implement field name validation (camelCase, no leading digits, unique within table)
 - [ ] Create mapping explanation system (≤100 words per field)
 - [ ] Add provenance labeling system ("AI-assisted" vs "Deterministic")
@@ -130,6 +132,7 @@ This document outlines the implementation tasks for LaunchForge AI — Legacy Re
 - [ ] Add "Explain" tooltip/modal for each mapping decision
 - [ ] Create provenance badge display ("AI-assisted" vs "Deterministic")
 - [ ] Implement transformation note editing for monetary fields
+- [ ] Add monetary denomination confirmation control that records `denominationSource` (`user-confirmed`, or `synthetic-schema-match`) for audit, and displays denomination, transformation and provenance per Requirement 4.5(f)
 - [ ] Add accessibility features (keyboard navigation, screen reader support)
 - [ ] Create step navigation preventing progression with invalid field names
 
@@ -142,7 +145,7 @@ This document outlines the implementation tasks for LaunchForge AI — Legacy Re
 - [ ] Implement `PreviewPanel` interface from Design doc
 - [ ] Create split-pane layout with synchronized vertical scrolling
 - [ ] Add pagination (100 records per page maximum)
-- [ ] Implement monetary value formatting (e.g., "1250 → $12.50")
+- [ ] Implement monetary value formatting (e.g., "1250 → $12.50"); this is display-only formatting of existing minor units, not a conversion or multiplication
 - [ ] Create null-transformation highlighting (WCAG 2.1 AA contrast compliant)
 - [ ] Add null-filter control to show only rows with null transformations
 - [ ] Implement keyboard navigation (Tab between panes, arrow keys between rows)

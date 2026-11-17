@@ -215,13 +215,28 @@ interface MappingEngine {
 interface FieldMapping {
   legacyField: FieldDescriptor;
   modernName: string; // camelCase, letters/digits only, no leading digit
-  targetType: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'null';
+  targetType: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'null' | 'unsupported'; // 'unsupported' is transient: in-memory proposals only, never persisted
   nullable: boolean;
-  transformationNote?: string; // e.g., "Minor units (×100)"
+  transformationNote: string; // e.g., "Already integer minor units; preserved unchanged. No x100 multiplier."
+  status: 'proposed' | 'unsupported'; // unsupported fields are listed but excluded and never persisted
+  monetary?: MonetaryMapping; // only for monetary-amount fields
   provenance: 'ai-assisted' | 'deterministic';
   aiModel?: string;
   aiConfidence?: number;
 }
+
+type MonetaryDenomination = 'minor-units' | 'major-units' | 'unconfirmed';
+
+interface MonetaryMapping {
+  denomination: MonetaryDenomination;
+  // PLANNED (Task 2.3 Mapping Editor, audit workflow). NOT implemented by the current Mapping Engine:
+  denominationSource?: 'synthetic-schema-match' | 'user-confirmed' | 'unconfirmed';
+  conversion: 'none' | 'multiply-by-100' | 'blocked'; // multiply-by-100 = exact decimal-string shift, never floating-point
+  requiresConfirmation: boolean;
+}
+// Implementation status (Task 2.1): `denomination`, `conversion` and `requiresConfirmation` are implemented.
+// `denominationSource` is required metadata for the future user-confirmation and audit workflow and must be
+// recorded when a denomination is confirmed. It remains a required auditability feature; it is not yet built.
 
 interface AIRecommender {
   isAvailable(): Promise<boolean>;
@@ -241,7 +256,14 @@ interface AIMapping {
 **Key Properties**:
 - AI timeout: 5 seconds, falls back to deterministic on timeout/unavailability
 - Deterministic rules: C→string, N(decimal=0)→integer, N(decimal>0)→decimal, D→date, L→boolean, M→null
-- Monetary field default: integer type with minor unit multiplier note (×100)
+- Monetary denomination: never assumed or inferred from names or values. Established only by exact match to the bundled synthetic schema or by explicit user confirmation; otherwise `unconfirmed`
+- Minor units preserved: monetary integers already in minor units (all synthetic data) are preserved exactly; no automatic ×100
+- Confirmed major units: may convert to integer minor units by exact decimal-string shift, only when precision validation passes (decimals ≤ currency minor-unit exponent)
+- Blocked transformations: unconfirmed denominations, minor-unit fields with decimals, over-precise major-unit fields and unsupported field types are blocked, not converted
+- Identifiers (e.g., `CREDIT_ID`) are never treated as money
+- Unsupported field types: may appear in an in-memory `FieldMapping` proposal (`status: 'unsupported'`, `targetType: 'unsupported'`, excluded, never trusted as a value). They must never be accepted into a persisted `SchemaMapping` or migration plan unless a transformation for that type has been explicitly implemented and validated. `SchemaMapping.targetType` and `legacyFieldType` therefore intentionally exclude `'unsupported'`
+- UI explanation: each monetary mapping shows denomination, denomination source (once the Mapping Editor records it), transformation (preserve / exact ×100 / blocked) and provenance
+- Provenance: deterministic transformations are always labelled "Deterministic", never AI-assisted; AI suggestions cannot change a monetary field's denomination, conversion or locked target type
 - Validation: Field names must be unique (case-insensitive), valid camelCase
 - Provenance labeling: Clear "AI-assisted" or "Deterministic" badges in UI
 - Data minimization: Only field metadata (names, types, lengths) sent to AI
@@ -285,7 +307,7 @@ interface CurrencyConfig {
   symbol: string; // e.g., "$"
   decimalPlaces: number; // 2
   thousandsSeparator: string; // ","
-  minorUnitMultiplier: number; // 100
+  minorUnitMultiplier: number; // 100. Used only to FORMAT minor units for display; never applied to source values during mapping
 }
 ```
 
@@ -294,7 +316,7 @@ interface CurrencyConfig {
 - Rendering time: <3 seconds for mapping confirmation
 - Synchronized scrolling: Both panes scroll together; independent stop at pane boundaries
 - Null transformation highlighting: Rows where non-null source → null target
-- Monetary display: Shows both minor unit integer and formatted amount (e.g., "1250 → $12.50")
+- Monetary display: Shows both minor unit integer and formatted amount (e.g., "1250 → $12.50"). The formatted amount is display-only formatting of the existing minor-unit integer; it is not a conversion or multiplication and never alters the stored value
 - Filter: Toggle to show only null-transformation rows
 - Accessibility: Tab navigation between panes/controls, arrow key row navigation
 
@@ -669,7 +691,9 @@ interface SchemaMapping {
   modernFieldName: string; // camelCase, unique within file
   targetType: 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'null';
   nullable: boolean;
-  transformationRule: string; // e.g., "minor_units * 100"
+  transformationRule: string; // e.g., "preserve_minor_units" | "major_to_minor_exact_x100" | "none"
+  monetaryDenomination?: 'minor-units' | 'major-units'; // monetary fields only; never 'unconfirmed' once persisted
+  denominationSource?: 'synthetic-schema-match' | 'user-confirmed';
   provenance: 'ai-assisted' | 'deterministic';
   aiModel?: string; // Only if provenance = 'ai-assisted'
   aiConfidence?: number; // 0-1, only if provenance = 'ai-assisted'
@@ -929,7 +953,8 @@ mapping changes, transaction aborts and browser restart behavior.
 
 ### Monetary Unit Handling
 - **All monetary values**: Stored as integer minor units (e.g., cents for USD)
-- **Multiplier**: 100 minor units per base currency unit (configurable)
+- **Multiplier**: 100 minor units per base currency unit (configurable). It is used for display formatting and, only after explicit major-unit confirmation, for exact decimal-string conversion. It is never applied automatically to values already in minor units
+- **Denomination**: Must be explicitly confirmed for any imported file that is not an exact match to the bundled synthetic schema; unconfirmed monetary fields block conversion and progression
 - **Arithmetic**: Integer-only operations, no floating point
 - **Display**: Formatted with currency symbol and decimal places for UI
 - **Storage**: Preserved exactly as integer through all transformations
@@ -1030,7 +1055,12 @@ describe('Mapping Engine', () => {
   test('detects duplicate field names (case-insensitive)');
   test('falls back to deterministic when AI times out (5s)');
   test('labels provenance correctly (AI-assisted vs Deterministic)');
-  test('defaults monetary fields to integer with minor unit note');
+  test('preserves minor-unit monetary integers unchanged with no x100 multiplier');
+  test('blocks monetary conversion until denomination is explicitly confirmed');
+  test('converts confirmed major units by exact decimal-string shift and blocks over-precise values');
+  test('blocks minor-unit fields with decimals and unsupported monetary field types');
+  test('never treats identifier fields as money');
+  test('labels deterministic monetary transformations as Deterministic, never AI-assisted');
   test('provides explanations ≤100 words');
 });
 
@@ -1222,7 +1252,7 @@ jobs:
 #### 1. Synthetic Data Files
 - **Location**: `public/synthetic-data/` (5 pre-generated DBF files)
 - **Record counts**: 20-500 records per file
-- **Monetary values**: Integer minor units only (×100 multiplier)
+- **Monetary values**: Integer minor units only, already stored in minor units (e.g., $12.50 = 1250); mapping preserves them unchanged and applies no ×100 multiplier
 - **Validation**: All synthetic files must parse without ERROR findings
 
 #### 2. Test Fixtures
@@ -1388,6 +1418,8 @@ test('Import registry hash stability', async () => {
   let retrieved = retrieveMonetaryValue(stored)
   monetary_value == retrieved
 ```
+
+**Corollary (no automatic scaling)**: For a field whose denomination is `minor-units`, the mapped value equals the source value exactly; no multiplication by the currency multiplier occurs. For `unconfirmed` denominations no conversion is performed. For confirmed `major-units`, conversion is an exact decimal-string shift and is rejected unless every value converts without rounding.
 
 ### 5. Atomic Transaction All-or-Nothing
 **Property**: Demo_Store commit transactions must be atomic—either all records are written successfully, or no records are written and the Demo_Store remains unchanged.
