@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DBFParser } from '@/services/dbfParser'
+import type { ParsedFile } from '@/types/schema'
 import {
   SYNTHETIC_CURRENCY,
   SYNTHETIC_TABLE_SPECS,
@@ -13,11 +14,14 @@ interface SampleFileResult {
   recordCount: number
   warnings: string[]
   error: string | null
+  parsed?: ParsedFile
 }
 
 interface SampleDataLoaderProps {
   /** Supplies the sample files. Defaults to the bundled synthetic generator. */
   loadBundle?: () => File[]
+  /** Receives the validated parsed files so other panels can inspect them. */
+  onFilesParsed?: (files: ParsedFile[]) => void
 }
 
 async function validateFile(file: File): Promise<SampleFileResult> {
@@ -35,13 +39,24 @@ async function validateFile(file: File): Promise<SampleFileResult> {
         error: result.error ?? fatal?.message ?? 'DBF validation failed.'
       }
     }
+    const warnings = findings.filter(f => f.severity === 'WARNING').map(f => f.message)
     return {
       fileName: file.name,
       ok: true,
       fieldCount: result.descriptors?.length ?? 0,
       recordCount: result.header?.recordCount ?? 0,
-      warnings: findings.filter(f => f.severity === 'WARNING').map(f => f.message),
-      error: null
+      warnings,
+      error: null,
+      parsed:
+        result.header && result.descriptors && result.records
+          ? {
+              fileName: file.name,
+              header: result.header,
+              descriptors: result.descriptors,
+              records: result.records,
+              warnings
+            }
+          : undefined
     }
   } catch {
     return {
@@ -56,7 +71,8 @@ async function validateFile(file: File): Promise<SampleFileResult> {
 }
 
 export default function SampleDataLoader({
-  loadBundle = createSyntheticBundleFiles
+  loadBundle = createSyntheticBundleFiles,
+  onFilesParsed
 }: SampleDataLoaderProps) {
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<SampleFileResult[] | null>(null)
@@ -83,7 +99,11 @@ export default function SampleDataLoader({
       if (files.length === 0) throw new Error('empty bundle')
       const validated: SampleFileResult[] = []
       for (const file of files) validated.push(await validateFile(file))
-      if (mounted.current) setResults(validated)
+      if (mounted.current) {
+        setResults(validated)
+        const parsed = validated.flatMap(r => (r.parsed ? [r.parsed] : []))
+        if (parsed.length > 0) onFilesParsed?.(parsed)
+      }
     } catch {
       if (mounted.current) setError('Unable to load the sample data bundle.')
     } finally {

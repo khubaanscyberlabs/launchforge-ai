@@ -1,8 +1,29 @@
+import { useCallback, useState } from 'react'
 import DBFUpload from './components/DBFUpload'
+import SchemaInspector from './components/SchemaInspector'
+import type { ParsedFile } from './types/schema'
 import SampleDataLoader from './components/SampleDataLoader'
 import './App.css'
 
 function App() {
+  // Parsed files live in React memory only; nothing is written to storage.
+  const [parsedFiles, setParsedFiles] = useState<ParsedFile[]>([])
+
+  const addParsedFiles = useCallback((incoming: ParsedFile[]) => {
+    setParsedFiles(previous => {
+      const next = [...previous]
+      for (const file of incoming) {
+        const index = next.findIndex(f => f.fileName.toLowerCase() === file.fileName.toLowerCase())
+        if (index >= 0) next[index] = file
+        else next.push(file)
+      }
+      return next
+    })
+  }, [])
+
+  const addParsedFile = useCallback((file: ParsedFile) => addParsedFiles([file]), [addParsedFiles])
+  const clearParsedFiles = useCallback(() => setParsedFiles([]), [])
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
@@ -19,8 +40,9 @@ function App() {
         </header>
 
         <main className="bg-white rounded-xl shadow-lg p-6 md:p-8">
-          <SampleDataLoader />
-          <DBFUpload />
+          <SampleDataLoader onFilesParsed={addParsedFiles} />
+          <DBFUpload onFileParsed={addParsedFile} />
+          <SchemaInspector files={parsedFiles} onClear={clearParsedFiles} />
           <div className="mb-8">
             <h2 className="text-2xl font-semibold text-slate-800 mb-4">Project Status</h2>
             <div className="space-y-4">
@@ -40,10 +62,18 @@ function App() {
                   <span className="font-medium text-blue-800">Next Steps</span>
                 </div>
                 <ul className="mt-2 space-y-1 text-blue-700">
-                  <li>• Task 1.2: Parser foundation committed; compatibility checks pending</li>
-                  <li>• Task 1.3: File Upload and Validation UI</li>
-                  <li>• Task 1.4: Synthetic Data Generation</li>
-                  <li>• Task 1.5: Schema Inspector Component</li>
+                  <li>
+                    • Task 1.2: DBF parser foundation implemented; compatibility checks pending
+                  </li>
+                  <li>• Task 1.3: Upload and validation UI implemented</li>
+                  <li>• Task 1.4: Synthetic sample data and Load Sample Data implemented</li>
+                  <li>
+                    • Task 1.5: Schema Inspector implemented; pending independent browser acceptance
+                  </li>
+                  <li>
+                    • Not started: mapping, reconciliation, approval, migration and IndexedDB
+                    persistence
+                  </li>
                 </ul>
               </div>
 

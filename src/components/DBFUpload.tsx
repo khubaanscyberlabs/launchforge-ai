@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 import { DBFParser } from '@/services/dbfParser'
 import type { ParseResult } from '@/types/dbf'
+import type { ParsedFile } from '@/types/schema'
 
 const MAX_BYTES = 50 * 1024 * 1024
 
@@ -19,7 +20,12 @@ const initialState: UploadState = {
   parsing: false
 }
 
-export default function DBFUpload() {
+interface DBFUploadProps {
+  /** Receives each successfully validated file so other panels can inspect it. */
+  onFileParsed?: (file: ParsedFile) => void
+}
+
+export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
   const [state, setState] = useState<UploadState>(initialState)
   const [dragging, setDragging] = useState(false)
   const requestId = useRef(0)
@@ -81,6 +87,18 @@ export default function DBFUpload() {
         error: null,
         parsing: false
       })
+
+      if (result.header && result.descriptors && result.records) {
+        onFileParsed?.({
+          fileName: file.name,
+          header: result.header,
+          descriptors: result.descriptors,
+          records: result.records,
+          warnings: result.validationReport.findings
+            .filter(finding => finding.severity === 'WARNING')
+            .map(finding => finding.message)
+        })
+      }
     } catch {
       if (requestId.current !== currentRequest) return
 
