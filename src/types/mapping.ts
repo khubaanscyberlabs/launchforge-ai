@@ -121,8 +121,8 @@ export interface AIMapping {
  * access or endpoint lives in this task.
  */
 export interface AIRecommender {
-  isAvailable(): Promise<boolean>
-  recommendMappings(fields: FieldMetadataPayload[]): Promise<AIMapping[]>
+  isAvailable(signal?: AbortSignal): Promise<boolean>
+  recommendMappings(fields: FieldMetadataPayload[], signal?: AbortSignal): Promise<AIMapping[]>
   /** Milliseconds */
   timeout: number
 }
@@ -150,8 +150,16 @@ export interface FieldEdit {
   transformationNote?: string
 }
 
+/** Raw AI suggestions kept in memory. They are re-validated every time mappings are built. */
+export interface AISuggestionState {
+  model: string
+  suggestions: AIMapping[]
+}
+
 export interface TableEditState {
   confirmation: DenominationConfirmation | null
+  /** Present only after the user explicitly requested AI suggestions. */
+  ai?: AISuggestionState
   /** Radio selection not yet confirmed. */
   pendingDenomination?: 'minor-units' | 'major-units'
   /** Keyed by legacy field name. */
@@ -179,6 +187,8 @@ export interface EditedTable {
   confirmation: DenominationConfirmation | null
   /** True when the file has monetary-amount fields. */
   hasMonetaryFields: boolean
+  /** True when validated AI suggestions are part of the baseline proposal. */
+  aiApplied: boolean
   /** True when the trusted bundled-synthetic action supplied the denomination. */
   autoTrusted: boolean
   blockers: string[]

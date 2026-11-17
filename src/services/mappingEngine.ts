@@ -275,6 +275,29 @@ function buildMapping(
   return mapping
 }
 
+/**
+ * Target types a user may choose. Monetary, identifier, memo and unsupported fields are locked to
+ * the engine's proposal so financial values cannot be reinterpreted. Other fields may only move
+ * to types that cannot lose information.
+ */
+export function allowedTargetTypes(mapping: FieldMapping): TargetType[] {
+  if (mapping.status === 'unsupported') return ['unsupported']
+  if (mapping.role === 'monetary' || mapping.role === 'identifier') return [mapping.targetType]
+  const f = mapping.legacyField
+  switch (f.type) {
+    case 'C':
+      return ['string']
+    case 'N':
+      return f.decimalCount > 0 ? ['decimal', 'string'] : ['integer', 'decimal', 'string']
+    case 'D':
+      return ['date', 'string']
+    case 'L':
+      return ['boolean', 'string']
+    default:
+      return [mapping.targetType]
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Table-level generation
 // ---------------------------------------------------------------------------------------------

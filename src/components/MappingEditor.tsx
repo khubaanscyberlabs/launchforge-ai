@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import {
   NAME_VALIDATION_DEBOUNCE_MS,
@@ -9,13 +9,24 @@ import {
   targetTypeLabel
 } from '@/services/mappingEditor'
 import { EMPTY_EDIT_STATE } from '@/services/mappingEditor'
-import type { EditedTable, TableEditState, TargetType } from '@/types/mapping'
+import { AI_TIMEOUT_MS, requestAIMappings } from '@/services/aiRecommender'
+import type { AIAttemptResult } from '@/services/aiRecommender'
+import { generateTableMapping } from '@/services/mappingEngine'
+import {
+  DEFAULT_OLLAMA_MODEL,
+  OLLAMA_ENDPOINT,
+  createOllamaRecommender,
+  isValidModelName
+} from '@/services/ollamaRecommender'
+import type { AIRecommender, EditedTable, TableEditState, TargetType } from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
 
 interface MappingEditorProps {
   files: ParsedFile[]
   /** Called when the user confirms a table's mapping. Memory only: nothing is stored or migrated. */
   onTableConfirmed?: (table: EditedTable) => void
+  /** Builds the optional local AI recommender. Defaults to the localhost Ollama adapter. */
+  createRecommender?: (model: string) => AIRecommender
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -34,12 +45,33 @@ const DENOMINATION_TEXT = {
     'Major units (for example 12.50). Values are converted to integer minor units by an exact decimal-string shift of 2 places, never floating-point.'
 } as const
 
-export default function MappingEditor({ files, onTableConfirmed }: MappingEditorProps) {
+function inferenceLine(result: AIAttemptResult | undefined, running: boolean): string {
+  if (running) return 'Local inference: request in progress.'
+  if (!result) return 'Local inference: not attempted.'
+  if (result.modelResponded) {
+    return `Local inference: verified this session (model ${result.model} responded).`
+  }
+  if (result.status === 'unavailable') {
+    return 'Local inference: not verified. Model unavailable (Ollama not running or model not installed).'
+  }
+  return 'Local inference: not verified (no usable response).'
+}
+
+export default function MappingEditor({
+  files,
+  onTableConfirmed,
+  createRecommender = model => createOllamaRecommender({ model })
+}: MappingEditorProps) {
   const uid = useId()
   const [states, setStates] = useState<Map<ParsedFile, TableEditState>>(new Map())
   const [selectedName, setSelectedName] = useState('')
   const [explainOpen, setExplainOpen] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState<Map<ParsedFile, string>>(new Map())
+  const [aiModel, setAiModel] = useState(DEFAULT_OLLAMA_MODEL)
+  const [aiRuns, setAiRuns] = useState<Map<ParsedFile, AIAttemptResult>>(new Map())
+  const [aiRunning, setAiRunning] = useState(false)
+  const [aiInputError, setAiInputError] = useState<string | null>(null)
+  const aiBusy = useRef(false)
 
   // State is keyed by the ParsedFile object. A replaced file is a new object, so a previous
   // confirmation or edit never carries over to different content. Entries for files that are no
@@ -87,6 +119,66 @@ export default function MappingEditor({ files, onTableConfirmed }: MappingEditor
       confirmation: createUserConfirmation(file, pending),
       pendingDenomination: undefined
     }))
+  }
+
+  async function requestAI() {
+    if (aiBusy.current) return // ignore rapid repeated clicks
+    setAiInputError(null)
+    if (!isValidModelName(aiModel)) {
+      setAiInputError('Model name may contain only letters, digits and . _ : / -')
+      return
+    }
+    aiBusy.current = true
+    setAiRunning(true)
+    const target = file
+    try {
+      // Deterministic proposal for this table; only descriptor metadata goes to the model.
+      const deterministic = generateTableMapping(target, {
+        denomination: table?.confirmation?.denomination ?? 'unconfirmed'
+      }).mappings
+      let result: AIAttemptResult
+      try {
+        result = await requestAIMappings(
+          target.descriptors,
+          deterministic,
+          createRecommender(aiModel),
+          aiModel
+        )
+      } catch {
+        result = {
+          status: 'error',
+          model: aiModel,
+          suggestions: [],
+          accepted: [],
+          rejected: [],
+          modelResponded: false,
+          message: 'The local AI request failed. The deterministic mapping is in use.'
+        }
+      }
+      setAiRuns(prev => new Map(prev).set(target, result))
+      if (result.status === 'ok') {
+        setStates(prev => {
+          const next = new Map([...prev].filter(([f]) => files.includes(f)))
+          const current = prev.get(target) ?? EMPTY_EDIT_STATE
+          return next.set(target, {
+            ...current,
+            ai: { model: result.model, suggestions: result.suggestions }
+          })
+        })
+      }
+    } finally {
+      aiBusy.current = false
+      setAiRunning(false)
+    }
+  }
+
+  function discardAI() {
+    update(s => ({ ...s, ai: undefined }))
+    setAiRuns(prev => {
+      const next = new Map(prev)
+      next.delete(file)
+      return next
+    })
   }
 
   function confirmMapping() {
@@ -146,6 +238,95 @@ export default function MappingEditor({ files, onTableConfirmed }: MappingEditor
         <p className="mt-2 text-sm text-slate-700">
           Source: <span className="font-medium">{origin}</span>
         </p>
+      </div>
+
+      <div
+        role="group"
+        aria-labelledby={`${uid}-ai-title`}
+        className="mt-4 rounded-md border border-slate-300 bg-white p-4"
+      >
+        <h3 id={`${uid}-ai-title`} className="font-semibold text-slate-900">
+          Optional local AI suggestions
+        </h3>
+        <p className="mt-1 text-sm text-slate-700">
+          Off by default and never run automatically. The app works fully without it. Nothing is
+          sent unless you click the button.
+        </p>
+        <details className="mt-2 text-sm text-slate-700">
+          <summary className="cursor-pointer font-medium">AI data minimization policy</summary>
+          <ul className="mt-2 list-disc pl-5">
+            <li>
+              Only field names, DBF types, lengths and decimal counts are sent, to a model on{' '}
+              <span className="font-mono">{OLLAMA_ENDPOINT}</span> (your own computer).
+            </li>
+            <li>
+              Never sent: records, values, amounts, file names, file contents, row counts or the
+              monetary denomination.
+            </li>
+            <li>
+              Suggestions are validated. They cannot change the monetary denomination, minor-unit
+              preservation, identifier fields or unsupported fields, and you still confirm every
+              mapping.
+            </li>
+            <li>
+              If the model is missing, slow ({AI_TIMEOUT_MS / 1000} s limit) or invalid, the
+              deterministic mapping stays.
+            </li>
+          </ul>
+        </details>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div>
+            <label htmlFor={`${uid}-ai-model`} className="block text-sm font-medium text-slate-800">
+              Local model name
+            </label>
+            <input
+              id={`${uid}-ai-model`}
+              type="text"
+              value={aiModel}
+              onChange={e => setAiModel(e.currentTarget.value)}
+              className="w-48 rounded border border-slate-300 px-2 py-1 font-mono text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void requestAI()}
+            disabled={aiRunning}
+            aria-busy={aiRunning}
+            className="rounded-md border border-blue-700 px-3 py-1 text-sm font-medium text-blue-800 hover:bg-blue-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {aiRunning ? 'Asking local model…' : 'Get AI suggestions'}
+          </button>
+          {table.aiApplied && (
+            <button
+              type="button"
+              onClick={discardAI}
+              className="rounded-md border border-slate-400 px-3 py-1 text-sm hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              Discard AI suggestions
+            </button>
+          )}
+        </div>
+        {aiInputError && (
+          <p role="alert" className="mt-2 text-sm text-red-800">
+            {aiInputError}
+          </p>
+        )}
+        <div aria-live="polite" className="mt-3 space-y-1 text-sm text-slate-800">
+          <p>AI integration: implemented (optional).</p>
+          <p>{inferenceLine(aiRuns.get(file), aiRunning)}</p>
+          {aiRuns.get(file) && (
+            <p role="status">
+              {aiRuns.get(file)!.status === 'ok'
+                ? `AI-assisted suggestions applied to ${aiRuns.get(file)!.accepted.length} field(s); ${aiRuns.get(file)!.rejected.length} rejected by validation. Review and confirm as usual.`
+                : aiRuns.get(file)!.message}
+            </p>
+          )}
+          {aiRuns.get(file)?.rejected.map(r => (
+            <p key={r.fieldName + r.reason} className="text-xs text-amber-900">
+              Rejected {r.fieldName}: {r.reason}
+            </p>
+          ))}
+        </div>
       </div>
 
       {table.hasMonetaryFields && (
@@ -362,6 +543,11 @@ export default function MappingEditor({ files, onTableConfirmed }: MappingEditor
                     <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-900">
                       {mapping.provenance === 'ai-assisted' ? 'AI-assisted' : 'Deterministic'}
                     </span>
+                    {mapping.provenance === 'ai-assisted' && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        model {mapping.aiModel}, confidence {mapping.aiConfidence}
+                      </p>
+                    )}
                     {field.editedKeys.length > 0 && (
                       <p className="mt-1 text-xs text-slate-600">edited by user</p>
                     )}

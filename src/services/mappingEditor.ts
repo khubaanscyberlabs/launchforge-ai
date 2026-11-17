@@ -21,8 +21,10 @@ import type {
   TargetType
 } from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
+import { validateAISuggestions } from './aiRecommender'
 import {
   MAX_EXPLANATION_WORDS,
+  allowedTargetTypes,
   generateTableMapping,
   syntheticDenomination,
   validateFieldName
@@ -30,6 +32,8 @@ import {
 
 export const NAME_VALIDATION_DEBOUNCE_MS = 300
 export const MAX_NOTE_LENGTH = 500
+
+export { allowedTargetTypes }
 
 export const EMPTY_EDIT_STATE: TableEditState = { confirmation: null, edits: {} }
 
@@ -44,29 +48,6 @@ const TARGET_LABELS: Record<TargetType, string> = {
 }
 
 export const targetTypeLabel = (t: TargetType): string => TARGET_LABELS[t]
-
-/**
- * Target types a user may choose. Monetary, identifier, memo and unsupported fields are locked to
- * the engine's proposal so financial values cannot be reinterpreted. Other fields may only move
- * to types that cannot lose information.
- */
-export function allowedTargetTypes(mapping: FieldMapping): TargetType[] {
-  if (mapping.status === 'unsupported') return ['unsupported']
-  if (mapping.role === 'monetary' || mapping.role === 'identifier') return [mapping.targetType]
-  const f = mapping.legacyField
-  switch (f.type) {
-    case 'C':
-      return ['string']
-    case 'N':
-      return f.decimalCount > 0 ? ['decimal', 'string'] : ['integer', 'decimal', 'string']
-    case 'D':
-      return ['date', 'string']
-    case 'L':
-      return ['boolean', 'string']
-    default:
-      return [mapping.targetType]
-  }
-}
 
 /** The denomination confirmation in force for a file, or null when none exists. */
 export function resolveConfirmation(
@@ -123,7 +104,13 @@ export function buildEditedTable(file: ParsedFile, state: TableEditState): Edite
   const denomination: MonetaryDenomination = confirmation?.denomination ?? 'unconfirmed'
   const table = generateTableMapping(file, { denomination })
 
-  const fields: EditedField[] = table.mappings.map(baseline => {
+  // Optional AI suggestions are re-validated on every build, so stale or unsafe data never applies.
+  // They replace only name, type and nullable, and only where validation passes.
+  const proposals = state.ai
+    ? validateAISuggestions(table.mappings, state.ai.suggestions, state.ai.model).mappings
+    : table.mappings
+
+  const fields: EditedField[] = proposals.map(baseline => {
     const edit = state.edits[baseline.legacyField.name] ?? {}
     const allowed = allowedTargetTypes(baseline)
     const editedKeys: (keyof FieldEdit)[] = []
@@ -205,6 +192,7 @@ export function buildEditedTable(file: ParsedFile, state: TableEditState): Edite
     fields,
     confirmation,
     hasMonetaryFields,
+    aiApplied: proposals.some(m => m.provenance === 'ai-assisted'),
     autoTrusted: isAutoTrusted(file),
     blockers: blockerList,
     canProceed: blockerList.length === 0
@@ -220,7 +208,8 @@ export function tableSignature(table: EditedTable): string {
       f.mapping.modernName,
       f.mapping.targetType,
       f.mapping.nullable,
-      f.mapping.transformationNote
+      f.mapping.transformationNote,
+      f.mapping.provenance
     ])
   ])
 }
