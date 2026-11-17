@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "type-check": "tsc --noEmit",
+    "generate:synthetic": "node scripts/generate-synthetic-data.mjs",
     "prepare": "npm run build"
   },
   "keywords": [
