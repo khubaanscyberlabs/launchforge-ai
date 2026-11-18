@@ -18,13 +18,24 @@ import {
   createOllamaRecommender,
   isValidModelName
 } from '@/services/ollamaRecommender'
-import type { AIRecommender, EditedTable, TableEditState, TargetType } from '@/types/mapping'
+import type {
+  AIRecommender,
+  ConfirmedMapping,
+  EditedTable,
+  TableEditState,
+  TargetType
+} from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
 
 interface MappingEditorProps {
   files: ParsedFile[]
   /** Called when the user confirms a table's mapping. Memory only: nothing is stored or migrated. */
   onTableConfirmed?: (table: EditedTable) => void
+  /**
+   * Mirrors the confirmation state of the selected table to the application. Called with the exact
+   * confirmed snapshot, or null when the table is unconfirmed or was edited after confirmation.
+   */
+  onConfirmationChange?: (file: ParsedFile, confirmed: ConfirmedMapping | null) => void
   /** Builds the optional local AI recommender. Defaults to the localhost Ollama adapter. */
   createRecommender?: (model: string) => AIRecommender
 }
@@ -60,6 +71,7 @@ function inferenceLine(result: AIAttemptResult | undefined, running: boolean): s
 export default function MappingEditor({
   files,
   onTableConfirmed,
+  onConfirmationChange,
   createRecommender = model => createOllamaRecommender({ model })
 }: MappingEditorProps) {
   const uid = useId()
@@ -87,6 +99,23 @@ export default function MappingEditor({
     [file, debouncedState]
   )
 
+  // Keep the application's copy of the confirmation exactly in step with this editor: a later edit
+  // changes the signature, which immediately withdraws the confirmed snapshot.
+  const confirmedSignature = file ? confirmed.get(file) : undefined
+  useEffect(() => {
+    if (!file || !onConfirmationChange) return
+    if (confirmedSignature === undefined) {
+      onConfirmationChange(file, null)
+      return
+    }
+    const snapshot = buildEditedTable(file, state)
+    const signature = tableSignature(snapshot)
+    onConfirmationChange(
+      file,
+      signature === confirmedSignature ? { file, table: snapshot, signature } : null
+    )
+  }, [file, state, confirmedSignature, onConfirmationChange])
+
   if (!file || !table || !shownTable) {
     return (
       <section
@@ -101,11 +130,29 @@ export default function MappingEditor({
     )
   }
 
-  const update = (fn: (s: TableEditState) => TableEditState) =>
+  const withdrawConfirmation = (target: ParsedFile) =>
+    setConfirmed(prev => {
+      if (!prev.has(target)) return prev
+      const next = new Map(prev)
+      next.delete(target)
+      return next
+    })
+
+  const update = (fn: (s: TableEditState) => TableEditState) => {
+    // Any change to the mapping withdraws an existing confirmation for good. Editing back to the
+    // original values does not silently restore it: the user must confirm again.
+    const confirmedSignature = confirmed.get(file)
+    if (
+      confirmedSignature !== undefined &&
+      tableSignature(buildEditedTable(file, fn(state))) !== confirmedSignature
+    ) {
+      withdrawConfirmation(file)
+    }
     setStates(prev => {
       const next = new Map([...prev].filter(([f]) => files.includes(f)))
       return next.set(file, fn(prev.get(file) ?? EMPTY_EDIT_STATE))
     })
+  }
 
   const signature = tableSignature(table)
   const isConfirmed = confirmed.get(file) === signature
@@ -157,6 +204,7 @@ export default function MappingEditor({
       }
       setAiRuns(prev => new Map(prev).set(target, result))
       if (result.status === 'ok') {
+        withdrawConfirmation(target) // AI suggestions change the proposal: confirm again
         setStates(prev => {
           const next = new Map([...prev].filter(([f]) => files.includes(f)))
           const current = prev.get(target) ?? EMPTY_EDIT_STATE

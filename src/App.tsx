@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react'
 import DBFUpload from './components/DBFUpload'
 import MappingEditor from './components/MappingEditor'
+import PreviewPanel from './components/PreviewPanel'
 import SchemaInspector from './components/SchemaInspector'
+import type { ConfirmedMapping } from './types/mapping'
 import type { ParsedFile } from './types/schema'
 import SampleDataLoader from './components/SampleDataLoader'
 import './App.css'
@@ -34,6 +36,26 @@ function App() {
   )
   const clearParsedFiles = useCallback(() => setParsedFiles([]), [])
 
+  // Exact confirmed mappings, mirrored from the Mapping Editor. A later edit withdraws the entry,
+  // so a stale mapping can never feed the preview. Memory only.
+  const [confirmations, setConfirmations] = useState<Map<ParsedFile, ConfirmedMapping>>(new Map())
+  const updateConfirmation = useCallback((file: ParsedFile, confirmed: ConfirmedMapping | null) => {
+    setConfirmations(previous => {
+      const current = previous.get(file)
+      if (!confirmed) {
+        if (!current) return previous
+        const next = new Map(previous)
+        next.delete(file)
+        return next
+      }
+      if (current?.signature === confirmed.signature) return previous
+      return new Map(previous).set(file, confirmed)
+    })
+  }, [])
+  const liveConfirmations = new Map(
+    [...confirmations].filter(([file]) => parsedFiles.includes(file))
+  )
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
@@ -53,7 +75,8 @@ function App() {
           <SampleDataLoader onFilesParsed={addSampleFiles} />
           <DBFUpload onFileParsed={addParsedFile} />
           <SchemaInspector files={parsedFiles} onClear={clearParsedFiles} />
-          <MappingEditor files={parsedFiles} />
+          <MappingEditor files={parsedFiles} onConfirmationChange={updateConfirmation} />
+          <PreviewPanel files={parsedFiles} confirmations={liveConfirmations} />
           <div className="mb-8">
             <h2 className="text-2xl font-semibold text-slate-800 mb-4">Project Status</h2>
             <div className="space-y-4">

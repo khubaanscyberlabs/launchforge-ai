@@ -194,3 +194,12 @@ export interface EditedTable {
   blockers: string[]
   canProceed: boolean
 }
+
+/** The exact mapping the user confirmed, with its denomination and audit metadata. In memory only. */
+export interface ConfirmedMapping {
+  file: import('./schema').ParsedFile
+  /** Snapshot taken at confirmation: fields, denomination and audit record. */
+  table: EditedTable
+  /** Signature of the confirmed mapping. A different signature means the confirmation is stale. */
+  signature: string
+}
