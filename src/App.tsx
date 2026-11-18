@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import DBFUpload from './components/DBFUpload'
 import MappingEditor from './components/MappingEditor'
 import PreviewPanel from './components/PreviewPanel'
+import ReconciliationDashboard from './components/ReconciliationDashboard'
 import SchemaInspector from './components/SchemaInspector'
 import type { ConfirmedMapping } from './types/mapping'
 import type { ParsedFile } from './types/schema'
@@ -77,6 +78,7 @@ function App() {
           <SchemaInspector files={parsedFiles} onClear={clearParsedFiles} />
           <MappingEditor files={parsedFiles} onConfirmationChange={updateConfirmation} />
           <PreviewPanel files={parsedFiles} confirmations={liveConfirmations} />
+          <ReconciliationDashboard files={parsedFiles} confirmations={liveConfirmations} />
           <div className="mb-8">
             <h2 className="text-2xl font-semibold text-slate-800 mb-4">Project Status</h2>
             <div className="space-y-4">

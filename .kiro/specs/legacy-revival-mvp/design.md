@@ -363,7 +363,7 @@ interface ReconciliationReport {
   warnings: string[];
   timestamp: string;
   checksum: string;
-  status: 'Passed' | 'Passed with Warnings' | 'Failed';
+  status: 'Passed' | 'Passed with Warnings' | 'Failed' | 'Blocked'; // 'Blocked': required confirmed mappings, denomination or provenance missing or unverified; no figures are produced
 }
 ```
 
@@ -808,7 +808,7 @@ interface ReconciliationResult {
   }>;
 
   // Validation
-  status: 'Passed' | 'Passed with Warnings' | 'Failed';
+  status: 'Passed' | 'Passed with Warnings' | 'Failed' | 'Blocked'; // 'Blocked': required confirmed mappings, denomination or provenance missing or unverified; no figures are produced
   warnings: string[];
   checksum: string; // SHA-256 of this result
 }
