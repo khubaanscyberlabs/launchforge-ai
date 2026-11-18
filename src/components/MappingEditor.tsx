@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import {
   NAME_VALIDATION_DEBOUNCE_MS,
   applyFieldEdit,
@@ -32,10 +32,17 @@ interface MappingEditorProps {
   /** Called when the user confirms a table's mapping. Memory only: nothing is stored or migrated. */
   onTableConfirmed?: (table: EditedTable) => void
   /**
-   * Mirrors the confirmation state of the selected table to the application. Called with the exact
-   * confirmed snapshot, or null when the table is unconfirmed or was edited after confirmation.
+   * Application-owned state (recommended). When provided, the application is the single source of
+   * truth for every table's edits and confirmation, so they survive table switches and any remount
+   * of this editor. Without these props the editor keeps its own local state (standalone use).
    */
-  onConfirmationChange?: (file: ParsedFile, confirmed: ConfirmedMapping | null) => void
+  confirmations?: Map<ParsedFile, ConfirmedMapping>
+  /** Called only when the user confirms a table, with the exact confirmed snapshot. */
+  onConfirm?: (file: ParsedFile, confirmed: ConfirmedMapping) => void
+  /** Called only when an edit or AI suggestion changes an already confirmed table. */
+  onWithdraw?: (file: ParsedFile) => void
+  editStates?: Map<ParsedFile, TableEditState>
+  setEditStates?: Dispatch<SetStateAction<Map<ParsedFile, TableEditState>>>
   /** Builds the optional local AI recommender. Defaults to the localhost Ollama adapter. */
   createRecommender?: (model: string) => AIRecommender
 }
@@ -71,14 +78,23 @@ function inferenceLine(result: AIAttemptResult | undefined, running: boolean): s
 export default function MappingEditor({
   files,
   onTableConfirmed,
-  onConfirmationChange,
+  confirmations,
+  onConfirm,
+  onWithdraw,
+  editStates,
+  setEditStates,
   createRecommender = model => createOllamaRecommender({ model })
 }: MappingEditorProps) {
   const uid = useId()
-  const [states, setStates] = useState<Map<ParsedFile, TableEditState>>(new Map())
+  const [localStates, setLocalStates] = useState<Map<ParsedFile, TableEditState>>(new Map())
+  const states = editStates ?? localStates
+  const setStates = setEditStates ?? setLocalStates
   const [selectedName, setSelectedName] = useState('')
   const [explainOpen, setExplainOpen] = useState<string | null>(null)
-  const [confirmed, setConfirmed] = useState<Map<ParsedFile, string>>(new Map())
+  const [localConfirmed, setLocalConfirmed] = useState<Map<ParsedFile, string>>(new Map())
+  // Signature of each table's confirmed mapping. Read from the application when it owns the state.
+  const confirmedSignatureOf = (target: ParsedFile): string | undefined =>
+    confirmations ? confirmations.get(target)?.signature : localConfirmed.get(target)
   const [aiModel, setAiModel] = useState(DEFAULT_OLLAMA_MODEL)
   const [aiRuns, setAiRuns] = useState<Map<ParsedFile, AIAttemptResult>>(new Map())
   const [aiRunning, setAiRunning] = useState(false)
@@ -99,23 +115,6 @@ export default function MappingEditor({
     [file, debouncedState]
   )
 
-  // Keep the application's copy of the confirmation exactly in step with this editor: a later edit
-  // changes the signature, which immediately withdraws the confirmed snapshot.
-  const confirmedSignature = file ? confirmed.get(file) : undefined
-  useEffect(() => {
-    if (!file || !onConfirmationChange) return
-    if (confirmedSignature === undefined) {
-      onConfirmationChange(file, null)
-      return
-    }
-    const snapshot = buildEditedTable(file, state)
-    const signature = tableSignature(snapshot)
-    onConfirmationChange(
-      file,
-      signature === confirmedSignature ? { file, table: snapshot, signature } : null
-    )
-  }, [file, state, confirmedSignature, onConfirmationChange])
-
   if (!file || !table || !shownTable) {
     return (
       <section
@@ -130,18 +129,24 @@ export default function MappingEditor({
     )
   }
 
-  const withdrawConfirmation = (target: ParsedFile) =>
-    setConfirmed(prev => {
-      if (!prev.has(target)) return prev
+  // Withdraws only the given table's confirmation. Selecting another table never calls this.
+  const withdrawConfirmation = (target: ParsedFile) => {
+    if (confirmedSignatureOf(target) === undefined) return
+    if (confirmations) {
+      onWithdraw?.(target)
+      return
+    }
+    setLocalConfirmed(prev => {
       const next = new Map(prev)
       next.delete(target)
       return next
     })
+  }
 
   const update = (fn: (s: TableEditState) => TableEditState) => {
     // Any change to the mapping withdraws an existing confirmation for good. Editing back to the
     // original values does not silently restore it: the user must confirm again.
-    const confirmedSignature = confirmed.get(file)
+    const confirmedSignature = confirmedSignatureOf(file)
     if (
       confirmedSignature !== undefined &&
       tableSignature(buildEditedTable(file, fn(state))) !== confirmedSignature
@@ -155,7 +160,7 @@ export default function MappingEditor({
   }
 
   const signature = tableSignature(table)
-  const isConfirmed = confirmed.get(file) === signature
+  const isConfirmed = confirmedSignatureOf(file) === signature
   const pending = state.pendingDenomination
   const debouncing = debouncedState !== state
 
@@ -231,7 +236,13 @@ export default function MappingEditor({
 
   function confirmMapping() {
     if (!table?.canProceed) return
-    setConfirmed(prev => new Map([...prev].filter(([f]) => files.includes(f))).set(file, signature))
+    if (confirmations) {
+      onConfirm?.(file, { file, table, signature })
+    } else {
+      setLocalConfirmed(prev =>
+        new Map([...prev].filter(([f]) => files.includes(f))).set(file, signature)
+      )
+    }
     onTableConfirmed?.(table)
   }
 

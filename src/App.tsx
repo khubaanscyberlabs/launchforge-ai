@@ -4,7 +4,7 @@ import MappingEditor from './components/MappingEditor'
 import PreviewPanel from './components/PreviewPanel'
 import ReconciliationDashboard from './components/ReconciliationDashboard'
 import SchemaInspector from './components/SchemaInspector'
-import type { ConfirmedMapping } from './types/mapping'
+import type { ConfirmedMapping, TableEditState } from './types/mapping'
 import type { ParsedFile } from './types/schema'
 import SampleDataLoader from './components/SampleDataLoader'
 import './App.css'
@@ -37,20 +37,21 @@ function App() {
   )
   const clearParsedFiles = useCallback(() => setParsedFiles([]), [])
 
-  // Exact confirmed mappings, mirrored from the Mapping Editor. A later edit withdraws the entry,
-  // so a stale mapping can never feed the preview. Memory only.
+  // Single source of truth for every table's mapping edits and exact confirmed snapshot, keyed by
+  // the loaded ParsedFile object. Selecting a different table in any panel never touches these.
+  // A replaced or reloaded file is a new object, so its old edits and confirmation no longer apply.
+  // Memory only.
+  const [editStates, setEditStates] = useState<Map<ParsedFile, TableEditState>>(new Map())
   const [confirmations, setConfirmations] = useState<Map<ParsedFile, ConfirmedMapping>>(new Map())
-  const updateConfirmation = useCallback((file: ParsedFile, confirmed: ConfirmedMapping | null) => {
+  const confirmMapping = useCallback((file: ParsedFile, confirmed: ConfirmedMapping) => {
+    setConfirmations(previous => new Map(previous).set(file, confirmed))
+  }, [])
+  const withdrawMapping = useCallback((file: ParsedFile) => {
     setConfirmations(previous => {
-      const current = previous.get(file)
-      if (!confirmed) {
-        if (!current) return previous
-        const next = new Map(previous)
-        next.delete(file)
-        return next
-      }
-      if (current?.signature === confirmed.signature) return previous
-      return new Map(previous).set(file, confirmed)
+      if (!previous.has(file)) return previous
+      const next = new Map(previous)
+      next.delete(file)
+      return next
     })
   }, [])
   const liveConfirmations = new Map(
@@ -76,7 +77,14 @@ function App() {
           <SampleDataLoader onFilesParsed={addSampleFiles} />
           <DBFUpload onFileParsed={addParsedFile} />
           <SchemaInspector files={parsedFiles} onClear={clearParsedFiles} />
-          <MappingEditor files={parsedFiles} onConfirmationChange={updateConfirmation} />
+          <MappingEditor
+            files={parsedFiles}
+            confirmations={liveConfirmations}
+            onConfirm={confirmMapping}
+            onWithdraw={withdrawMapping}
+            editStates={editStates}
+            setEditStates={setEditStates}
+          />
           <PreviewPanel files={parsedFiles} confirmations={liveConfirmations} />
           <ReconciliationDashboard files={parsedFiles} confirmations={liveConfirmations} />
           <div className="mb-8">
