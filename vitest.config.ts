@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react(), tsconfigPaths()],
   test: {
     globals: true,
-    testTimeout: 20000,
+    // Full-app jsdom workflow tests take 2-9 s each and contend for CPU when files run in parallel.
+    testTimeout: 60000,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],

@@ -5,18 +5,22 @@ import { formatMinorUnits } from '@/services/previewTransform'
 import type { ConfirmedMapping } from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
 import type { ReconStatus, ReconTable, ReconciliationResult } from '@/types/reconciliation'
+import type { ReconciliationRun } from '@/types/approval'
+import { isRunCurrent } from '@/services/approvalGate'
 
 interface ReconciliationDashboardProps {
   files: ParsedFile[]
   /** Exact confirmed mappings, already withdrawn by the app when edited or replaced. */
   confirmations: Map<ParsedFile, ConfirmedMapping>
-}
-
-interface RunState {
-  result: ReconciliationResult
-  /** The confirmed snapshots this result was computed from. */
-  snapshot: Partial<Record<ReconTable, { file: ParsedFile; signature: string }>>
-  reviewed: boolean
+  /**
+   * Application-owned run state (recommended). When onRunCompleted is provided, the application
+   * owns the run and review acknowledgment, so they survive remounts and drive the approval gate.
+   * Without it the dashboard keeps local state (standalone use).
+   */
+  run?: ReconciliationRun | null
+  withdrawn?: boolean
+  onRunCompleted?: (result: ReconciliationResult, snapshot: ReconciliationRun['snapshot']) => void
+  onReviewChange?: (reviewed: boolean) => void
 }
 
 const STATUS_TEXT: Record<ReconStatus, { label: string; explanation: string; classes: string }> = {
@@ -78,11 +82,16 @@ function tableConfirmation(
 
 export default function ReconciliationDashboard({
   files,
-  confirmations
+  confirmations,
+  run: controlledRun,
+  withdrawn: controlledWithdrawn,
+  onRunCompleted,
+  onReviewChange
 }: ReconciliationDashboardProps) {
   const uid = useId()
-  const [run, setRun] = useState<RunState | null>(null)
-  const [withdrawn, setWithdrawn] = useState(false)
+  const controlled = onRunCompleted !== undefined
+  const [localRun, setLocalRun] = useState<ReconciliationRun | null>(null)
+  const [localWithdrawn, setLocalWithdrawn] = useState(false)
 
   const states = RECON_TABLES.map(table => ({
     table,
@@ -93,33 +102,48 @@ export default function ReconciliationDashboard({
 
   // A result is only valid for the exact confirmed snapshots it used. Any change (an edit, a
   // replaced file, a new denomination confirmation) withdraws it for good, including the review.
-  if (run) {
-    const stale = states.some(s => {
-      const used = run.snapshot[s.table]
-      return (
-        !s.confirmed ||
-        !used ||
-        used.file !== s.confirmed.file ||
-        used.signature !== s.confirmed.signature
-      )
-    })
-    if (stale) {
-      setRun(null)
-      setWithdrawn(true)
-    }
+  const storedRun = controlled ? (controlledRun ?? null) : localRun
+  const current = storedRun !== null && isRunCurrent(storedRun, files, confirmations)
+  if (!controlled && localRun && !current) {
+    setLocalRun(null)
+    setLocalWithdrawn(true)
   }
+  const run = current ? storedRun : null
+  const withdrawn = controlled
+    ? !!controlledWithdrawn || (storedRun !== null && !current)
+    : localWithdrawn
 
   function runReconciliation() {
     if (!eligible) return
     const input: ReconciliationInput = {}
-    const snapshot: RunState['snapshot'] = {}
+    const snapshot: ReconciliationRun['snapshot'] = {}
     for (const s of states) {
       const confirmed = s.confirmed as ConfirmedMapping
       input[s.table] = confirmed
-      snapshot[s.table] = { file: confirmed.file, signature: confirmed.signature }
+      snapshot[s.table] = {
+        file: confirmed.file,
+        signature: confirmed.signature,
+        mapping: confirmed
+      }
     }
-    setRun({ result: reconcile(input), snapshot, reviewed: false })
-    setWithdrawn(false)
+    const result = reconcile(input)
+    if (controlled) {
+      onRunCompleted?.(result, snapshot)
+      return
+    }
+    setLocalRun({
+      id: 0,
+      completedAt: new Date().toISOString(),
+      result,
+      snapshot,
+      reviewed: false
+    })
+    setLocalWithdrawn(false)
+  }
+
+  function setReviewed(checked: boolean) {
+    if (controlled) onReviewChange?.(checked)
+    else setLocalRun(prev => (prev ? { ...prev, reviewed: checked } : prev))
   }
 
   function downloadReport() {
@@ -551,10 +575,7 @@ export default function ReconciliationDashboard({
                 checked={run?.reviewed ?? false}
                 disabled={!canReview}
                 aria-describedby={`${uid}-review-help`}
-                onChange={e => {
-                  const checked = e.currentTarget.checked
-                  setRun(prev => (prev ? { ...prev, reviewed: checked } : prev))
-                }}
+                onChange={e => setReviewed(e.currentTarget.checked)}
                 className="mt-1"
               />
               <span>I have reviewed the reconciliation</span>
