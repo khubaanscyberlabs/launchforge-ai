@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
-import { DBFParser } from '@/services/dbfParser'
+import { parseSourceSnapshot, readSourceSnapshot } from '@/services/sourceBytes'
 import type { ParseResult } from '@/types/dbf'
 import type { ParsedFile } from '@/types/schema'
 
@@ -22,7 +22,8 @@ const initialState: UploadState = {
 
 interface DBFUploadProps {
   /** Receives each successfully validated file so other panels can inspect it. */
-  onFileParsed?: (file: ParsedFile) => void
+  /** Also receives the exact original byte snapshot the file was parsed from. */
+  onFileParsed?: (file: ParsedFile, sourceBytes: Uint8Array) => void
 }
 
 export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
@@ -63,7 +64,9 @@ export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
     }
 
     try {
-      const result = await new DBFParser().parseFile(file)
+      // Read once; parse and retain that exact snapshot.
+      const snapshot = await readSourceSnapshot(file)
+      const result = parseSourceSnapshot(snapshot)
 
       if (requestId.current !== currentRequest) return
 
@@ -89,15 +92,18 @@ export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
       })
 
       if (result.header && result.descriptors && result.records) {
-        onFileParsed?.({
-          fileName: file.name,
-          header: result.header,
-          descriptors: result.descriptors,
-          records: result.records,
-          warnings: result.validationReport.findings
-            .filter(finding => finding.severity === 'WARNING')
-            .map(finding => finding.message)
-        })
+        onFileParsed?.(
+          {
+            fileName: file.name,
+            header: result.header,
+            descriptors: result.descriptors,
+            records: result.records,
+            warnings: result.validationReport.findings
+              .filter(finding => finding.severity === 'WARNING')
+              .map(finding => finding.message)
+          },
+          snapshot
+        )
       }
     } catch {
       if (requestId.current !== currentRequest) return

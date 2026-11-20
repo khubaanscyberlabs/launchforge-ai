@@ -47,6 +47,12 @@ export type AuditEventType =
   | 'approval-refused'
   | 'approval-recorded'
   | 'approval-invalidated'
+  | 'commit-started'
+  | 'commit-succeeded'
+  | 'commit-duplicate'
+  | 'commit-failed'
+  | 'commit-verification-failed'
+  | 'change-blocked'
 
 export interface AuditEvent {
   id: number
@@ -57,6 +63,10 @@ export interface AuditEvent {
   detail: string
   runId?: number
   fileNames?: string[]
+  /** Storage identity of the import, when known. */
+  importIdentity?: string
+  /** SHA-256 of each table's original bytes, as hashed by the storage engine, when known. */
+  sourceSha256?: Partial<Record<ReconTable, string>>
 }
 
 export interface ApprovalEligibility {
@@ -163,6 +173,15 @@ export type MigrationFailureCode =
   | 'verification-failed'
   | 'unknown'
 
+/**
+ * Where a failure happened, so the UI never has to guess whether data was written:
+ * - before-transaction: nothing was written (validation, hashing or database open failed)
+ * - transaction: the transaction aborted and rolled back; nothing was written
+ * - after-commit: the transaction COMMITTED (or the identical import already existed), but
+ *   read-back verification failed; stored data was NOT rolled back
+ */
+export type MigrationFailurePhase = 'before-transaction' | 'transaction' | 'after-commit'
+
 export type MigrationCommitResult =
   | {
       ok: true
@@ -170,16 +189,22 @@ export type MigrationCommitResult =
       outcome: 'committed' | 'duplicate'
       demoStoreId: string
       recordCounts: Record<ReconTable, number>
+      /** SHA-256 of each table's original bytes, as hashed by the storage engine. */
+      sourceSha256: Record<ReconTable, string>
     }
   | {
       ok: false
       code: MigrationFailureCode
       error: string
+      phase: MigrationFailurePhase
       /**
        * Set only for 'verification-failed': the transaction had completed ('committed') or the
        * identical import already existed ('duplicate'). Data was NOT rolled back in either case.
        */
       transactionOutcome?: 'committed' | 'duplicate'
+      /** Known once the sources were hashed, i.e. for every phase after validation succeeded. */
+      demoStoreId?: string
+      sourceSha256?: Record<ReconTable, string>
     }
 
 /**

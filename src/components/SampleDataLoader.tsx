@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DBFParser } from '@/services/dbfParser'
+import { parseSourceSnapshot, readSourceSnapshot } from '@/services/sourceBytes'
 import type { ParsedFile } from '@/types/schema'
 import {
   SYNTHETIC_CURRENCY,
@@ -15,18 +15,24 @@ interface SampleFileResult {
   warnings: string[]
   error: string | null
   parsed?: ParsedFile
+  /** The exact bytes `parsed` was produced from. */
+  bytes?: Uint8Array
 }
 
 interface SampleDataLoaderProps {
   /** Supplies the sample files. Defaults to the bundled synthetic generator. */
   loadBundle?: () => File[]
-  /** Receives the validated parsed files so other panels can inspect them. */
-  onFilesParsed?: (files: ParsedFile[]) => void
+  /**
+   * Receives the validated parsed files, plus the exact original byte snapshot each one was parsed
+   * from, keyed by that ParsedFile object.
+   */
+  onFilesParsed?: (files: ParsedFile[], sourceBytes: Map<ParsedFile, Uint8Array>) => void
 }
 
 async function validateFile(file: File): Promise<SampleFileResult> {
   try {
-    const result = await new DBFParser().parseFile(file)
+    const snapshot = await readSourceSnapshot(file)
+    const result = parseSourceSnapshot(snapshot)
     const findings = result.validationReport.findings
     if (!result.success || result.validationReport.hasErrors) {
       const fatal = findings.find(finding => finding.severity === 'ERROR')
@@ -47,6 +53,7 @@ async function validateFile(file: File): Promise<SampleFileResult> {
       recordCount: result.header?.recordCount ?? 0,
       warnings,
       error: null,
+      bytes: snapshot,
       parsed:
         result.header && result.descriptors && result.records
           ? {
@@ -101,8 +108,11 @@ export default function SampleDataLoader({
       for (const file of files) validated.push(await validateFile(file))
       if (mounted.current) {
         setResults(validated)
-        const parsed = validated.flatMap(r => (r.parsed ? [r.parsed] : []))
-        if (parsed.length > 0) onFilesParsed?.(parsed)
+        const parsed = validated.flatMap(r => (r.parsed && r.bytes ? [r.parsed] : []))
+        const sourceBytes = new Map(
+          validated.flatMap(r => (r.parsed && r.bytes ? [[r.parsed, r.bytes] as const] : []))
+        )
+        if (parsed.length > 0) onFilesParsed?.(parsed, sourceBytes)
       }
     } catch {
       if (mounted.current) setError('Unable to load the sample data bundle.')

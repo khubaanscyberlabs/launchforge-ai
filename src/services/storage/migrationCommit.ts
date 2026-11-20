@@ -826,7 +826,8 @@ export function verifyCommittedImport(
  */
 export function verificationFailureResult(
   outcome: 'committed' | 'duplicate',
-  mismatches: string[]
+  mismatches: string[],
+  evidence: { demoStoreId?: string; sourceSha256?: Record<ReconTable, string> } = {}
 ): MigrationCommitResult {
   const lead =
     outcome === 'committed'
@@ -835,8 +836,10 @@ export function verificationFailureResult(
   return {
     ok: false,
     code: 'verification-failed',
+    phase: 'after-commit',
     transactionOutcome: outcome,
-    error: `${lead} ${mismatches.join(' ')}`
+    error: `${lead} ${mismatches.join(' ')}`,
+    ...evidence
   }
 }
 
@@ -886,27 +889,51 @@ export function createIndexedDbMigrationAdapter(
         return {
           ok: false,
           code: prepared.code,
+          phase: 'before-transaction',
           error: `Nothing was written. ${prepared.reasons.join(' ')}`
         }
       }
+      const p = prepared.prepared
+      const evidence = {
+        demoStoreId: p.identity.importIdentity,
+        sourceSha256: Object.fromEntries(p.identity.files.map(f => [f.table, f.sha256])) as Record<
+          ReconTable,
+          string
+        >
+      }
       const opened = await openDemoStore(options)
-      if (!opened.ok) return { ok: false, code: opened.code, error: opened.message }
+      if (!opened.ok)
+        return {
+          ok: false,
+          code: opened.code,
+          phase: 'before-transaction',
+          error: opened.message,
+          ...evidence
+        }
       const db = opened.db
       try {
-        const outcome = await commitPreparedMigration(db, prepared.prepared, options.hooks)
-        if (outcome.status === 'failed')
-          return { ok: false, code: outcome.code, error: outcome.message }
-        const verification = await verifyCommittedImport(db, prepared.prepared)
+        const outcome = await commitPreparedMigration(db, p, options.hooks)
+        if (outcome.status === 'failed') {
+          return {
+            ok: false,
+            code: outcome.code,
+            phase: 'transaction',
+            error: outcome.message,
+            ...evidence
+          }
+        }
+        const verification = await verifyCommittedImport(db, p)
         if (!verification.ok)
-          return verificationFailureResult(outcome.status, verification.mismatches)
+          return verificationFailureResult(outcome.status, verification.mismatches, evidence)
         const recordCounts = Object.fromEntries(
-          CANONICAL_TABLE_ORDER.map(t => [t, prepared.prepared.expected.counts[STORE_FOR_TABLE[t]]])
+          CANONICAL_TABLE_ORDER.map(t => [t, p.expected.counts[STORE_FOR_TABLE[t]]])
         ) as Record<ReconTable, number>
         return {
           ok: true,
           outcome: outcome.status,
-          demoStoreId: prepared.prepared.identity.importIdentity,
-          recordCounts
+          demoStoreId: evidence.demoStoreId,
+          recordCounts,
+          sourceSha256: evidence.sourceSha256
         }
       } finally {
         db.close()

@@ -44,44 +44,73 @@ export class DBFParser {
       // 2. Read file content
       const data = await this.readFileAsArrayBuffer(file)
 
-      // 3. Parse header
-      const header = this.extractHeader(data)
-      if (!this.validateVersion(header.version)) {
-        return this.createErrorResult('Unsupported DBF version')
-      }
-
-      // 4. Validate file structure
-      if (!this.validateFileStructure(header, data.byteLength)) {
-        return this.createErrorResult('Invalid file structure')
-      }
-
-      // 5. Extract field descriptors
-      const descriptors = this.extractFieldDescriptors(data, header)
-      if (!this.validateFieldLayout(data, header, descriptors)) {
-        return this.createErrorResult('Invalid DBF field layout')
-      }
-
-      // 6. Validate field types
-      this.validateFieldTypes(descriptors)
-
-      // 7. Extract records
-      const records = this.extractRecords(data, header, descriptors)
-
-      // 8. Generate validation report
-      const validationReport = this.generateValidationReport()
-
-      return {
-        success: true,
-        header,
-        descriptors,
-        records,
-        validationReport,
-        error: undefined
-      }
+      // 3-8. Parse the bytes that were read
+      return this.parseData(data)
     } catch (error) {
       return this.createErrorResult(
         error instanceof Error ? error.message : 'Unknown parsing error'
       )
+    }
+  }
+
+  /**
+   * Parse a DBF file that is already in memory. Applies the same size limits and the same
+   * validation as parseFile. The buffer is only read, never modified, so callers can retain the
+   * exact bytes that produced the result.
+   */
+  parseBuffer(data: ArrayBuffer): ParseResult {
+    this.validationFindings = []
+
+    try {
+      if (data.byteLength <= 0) {
+        throw new Error('File is empty')
+      }
+      if (data.byteLength > this.options.maxFileSize) {
+        throw new Error(`File size exceeds maximum limit of ${this.options.maxFileSize} bytes`)
+      }
+      return this.parseData(data)
+    } catch (error) {
+      return this.createErrorResult(
+        error instanceof Error ? error.message : 'Unknown parsing error'
+      )
+    }
+  }
+
+  /** Steps 3-8 shared by parseFile and parseBuffer. Throws on unexpected errors. */
+  private parseData(data: ArrayBuffer): ParseResult {
+    // 3. Parse header
+    const header = this.extractHeader(data)
+    if (!this.validateVersion(header.version)) {
+      return this.createErrorResult('Unsupported DBF version')
+    }
+
+    // 4. Validate file structure
+    if (!this.validateFileStructure(header, data.byteLength)) {
+      return this.createErrorResult('Invalid file structure')
+    }
+
+    // 5. Extract field descriptors
+    const descriptors = this.extractFieldDescriptors(data, header)
+    if (!this.validateFieldLayout(data, header, descriptors)) {
+      return this.createErrorResult('Invalid DBF field layout')
+    }
+
+    // 6. Validate field types
+    this.validateFieldTypes(descriptors)
+
+    // 7. Extract records
+    const records = this.extractRecords(data, header, descriptors)
+
+    // 8. Generate validation report
+    const validationReport = this.generateValidationReport()
+
+    return {
+      success: true,
+      header,
+      descriptors,
+      records,
+      validationReport,
+      error: undefined
     }
   }
 

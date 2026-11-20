@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, Ref } from 'react'
 import {
   APPROVAL_PHRASE,
   COMMIT_UNAVAILABLE_REASON,
@@ -9,11 +9,22 @@ import {
   validateConfirmationPhrase
 } from '@/services/approvalGate'
 import { formatMinorUnits } from '@/services/previewTransform'
+import type { CommitState } from '@/services/approvalGate'
+import { DEMO_STORE_DESTINATION } from '@/services/commitWorkflow'
+import type { CommitEligibility, CommitResultView } from '@/services/commitWorkflow'
 import type { ReconciliationRun, RecordedApproval } from '@/types/approval'
+import type { ReconTable } from '@/types/reconciliation'
 import type { ConfirmedMapping } from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
 
 interface ApprovalGateProps {
+  /** Current commit attempt (owned by the application reducer). */
+  commit?: CommitState
+  /** Recomputed by the application from current state on every render. */
+  commitEligibility?: CommitEligibility
+  commitResult?: CommitResultView | null
+  /** Deliberate user action. The application re-validates before writing. */
+  onCommit?: () => void
   files: ParsedFile[]
   confirmations: Map<ParsedFile, ConfirmedMapping>
   run: ReconciliationRun | null
@@ -40,6 +51,100 @@ const STATUS_LABEL: Record<string, string> = {
 const money = (v: number | null) =>
   v === null ? 'Not computed' : `${v} minor units (${formatMinorUnits(v)})`
 
+const COUNT_TABLES: ReconTable[] = [
+  'products',
+  'suppliers',
+  'purchases',
+  'payments',
+  'supplier_credits'
+]
+const IDLE: CommitState = {
+  status: 'idle',
+  attemptId: null,
+  runId: null,
+  bindingKey: null,
+  startedAt: null,
+  finishedAt: null,
+  result: null
+}
+
+/** Accessible, plain statement of a finished commit. Shows identifiers and counts, never record values. */
+function CommitResultPanel({
+  view,
+  commit,
+  headingRef,
+  idPrefix
+}: {
+  view: CommitResultView
+  commit: CommitState
+  headingRef?: Ref<HTMLHeadingElement>
+  idPrefix: string
+}) {
+  const result = commit.result
+  const identity = result?.demoStoreId
+  const counts = result && result.ok ? result.recordCounts : null
+  return (
+    <div
+      role={view.isError ? 'alert' : 'status'}
+      aria-labelledby={`${idPrefix}-result-title`}
+      data-commit-result={view.kind}
+      className={
+        'mt-4 rounded-md border p-3 text-sm ' +
+        (view.isError
+          ? 'border-red-700 bg-red-50 text-red-950'
+          : 'border-emerald-700 bg-emerald-50 text-emerald-950')
+      }
+    >
+      <h3
+        id={`${idPrefix}-result-title`}
+        ref={headingRef}
+        tabIndex={-1}
+        className="font-semibold focus:outline-none"
+      >
+        {view.isError ? '✖ ' : '✔ '}
+        {view.title}
+      </h3>
+      <p className="mt-1">{view.dataStatement}</p>
+      <dl className="mt-2 grid grid-cols-1 gap-1">
+        <div>
+          <dt className="inline font-medium">Outcome: </dt>
+          <dd className="inline font-mono">{view.kind}</dd>
+        </div>
+        {identity && (
+          <div>
+            <dt className="inline font-medium">Import identity: </dt>
+            <dd className="inline break-all font-mono">{identity}</dd>
+          </div>
+        )}
+        <div>
+          <dt className="inline font-medium">Storage destination: </dt>
+          <dd className="inline">{DEMO_STORE_DESTINATION}</dd>
+        </div>
+        {commit.finishedAt && (
+          <div>
+            <dt className="inline font-medium">Finished: </dt>
+            <dd className="inline font-mono">{commit.finishedAt}</dd>
+          </div>
+        )}
+      </dl>
+      {counts && (
+        <table className="mt-2 border-collapse text-left">
+          <caption className="text-left font-medium">Records per source table</caption>
+          <tbody>
+            {COUNT_TABLES.map(t => (
+              <tr key={t}>
+                <th scope="row" className="pr-4 font-mono font-normal">{`${t}.dbf`}</th>
+                <td>{counts[t]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {view.detail && <p className="mt-2 break-words text-xs">Details: {view.detail}</p>}
+    </div>
+  )
+}
+
 export default function ApprovalGate({
   files,
   confirmations,
@@ -47,8 +152,14 @@ export default function ApprovalGate({
   approval,
   onOpened,
   onCancelled,
-  onSubmit
+  onSubmit,
+  commit = IDLE,
+  commitEligibility,
+  commitResult = null,
+  onCommit
 }: ApprovalGateProps) {
+  const committing = commit.status === 'in-progress'
+  const canCommit = !!commitEligibility?.canCommit && !committing && !!onCommit
   const uid = useId()
   const [open, setOpen] = useState(false)
   const [phrase, setPhrase] = useState('')
@@ -60,6 +171,15 @@ export default function ApprovalGate({
   const phraseRef = useRef<HTMLInputElement>(null)
   const restoreFocus = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const progressRef = useRef<HTMLParagraphElement>(null)
+  const resultRef = useRef<HTMLHeadingElement>(null)
+
+  // Keep keyboard focus inside the dialog when Commit disables itself, and announce the outcome.
+  useEffect(() => {
+    if (!open) return
+    if (commit.status === 'in-progress') progressRef.current?.focus()
+    else if (commit.status === 'finished') resultRef.current?.focus()
+  }, [open, commit.status, commit.attemptId])
 
   // After the dialog closes, return focus to the control that opened it.
   useEffect(() => {
@@ -71,6 +191,10 @@ export default function ApprovalGate({
   const eligibility = evaluateApprovalEligibility({ files, confirmations, run })
   const approved = isApprovalCurrent(approval, eligibility)
   const staleApproval = approval !== null && !approved
+  const commitForCurrent =
+    commit.status !== 'idle' &&
+    commit.bindingKey !== null &&
+    commit.bindingKey === eligibility.bindingKey
   const phraseMatches = validateConfirmationPhrase(phrase)
 
   // Recording approval removes the phrase input; keep keyboard focus inside the dialog.
@@ -124,6 +248,7 @@ export default function ApprovalGate({
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {
       event.preventDefault()
+      if (committing) return // the dialog stays open until the commit outcome is known
       // After approval is recorded, closing is not a cancellation; do not log one.
       if (approved) close()
       else cancel()
@@ -160,8 +285,8 @@ export default function ApprovalGate({
       </h2>
       <p className="mt-1 text-sm text-slate-700">
         Three separate steps: reviewing the reconciliation, explicitly approving the migration, and
-        committing it. Committing is not available yet: storage integration is pending, so nothing
-        can be written.
+        committing it. Nothing is written until you click Commit in the approval dialog after
+        approving. The commit writes only to {DEMO_STORE_DESTINATION}
       </p>
 
       <p
@@ -169,14 +294,29 @@ export default function ApprovalGate({
         data-approval-state={
           approved ? 'approved-not-committed' : eligibility.eligible ? 'eligible' : 'not-eligible'
         }
+        data-commit-state={commit.status}
         className="mt-3 text-sm font-medium text-slate-900"
       >
         {approved
-          ? 'Approval: recorded in session memory for the current reconciliation. Not persisted. Migration commit: not performed.'
+          ? `Approval: recorded in session memory for the current reconciliation. Not persisted. ${
+              committing
+                ? 'Migration commit: in progress.'
+                : commitForCurrent && commitResult
+                  ? `Migration commit: ${commitResult.title.toLowerCase()}.`
+                  : 'Migration commit: not performed.'
+            }`
           : eligibility.eligible
             ? 'Approval: not yet given. You can open the approval summary.'
             : 'Approval: not available.'}
       </p>
+      {committing && (
+        <p className="mt-1 text-sm font-medium text-blue-950">
+          A migration commit is in progress. Source and mapping changes are locked.
+        </p>
+      )}
+      {!open && commitResult && commit.status === 'finished' && (
+        <CommitResultPanel view={commitResult} commit={commit} idPrefix={`${uid}-section`} />
+      )}
       {staleApproval && (
         <p className="mt-1 text-sm text-amber-950">
           A previous approval no longer matches the current data and is not valid.
@@ -399,24 +539,66 @@ export default function ApprovalGate({
               )}
               <button
                 type="button"
-                disabled
+                onClick={() => {
+                  if (canCommit) onCommit?.()
+                }}
+                disabled={!canCommit}
+                aria-busy={committing}
                 aria-describedby={`${uid}-commit-why`}
-                className="cursor-not-allowed rounded-md bg-slate-500 px-4 py-2 font-medium text-white"
+                className="rounded-md bg-emerald-800 px-4 py-2 font-medium text-white hover:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-500"
               >
-                Commit
+                {committing ? 'Committing…' : 'Commit'}
               </button>
               <button
                 ref={closeRef}
                 type="button"
+                disabled={committing}
                 onClick={approved ? close : cancel}
                 className="rounded-md border border-slate-500 px-4 py-2 font-medium hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {approved ? 'Close' : 'Cancel'}
               </button>
             </div>
-            <p id={`${uid}-commit-why`} className="mt-2 text-xs text-slate-700">
-              {COMMIT_UNAVAILABLE_REASON}
-            </p>
+            <div id={`${uid}-commit-why`} className="mt-2 text-xs text-slate-700">
+              {committing ? (
+                <p>A migration commit is in progress.</p>
+              ) : canCommit ? (
+                <p>
+                  Commit writes the approved migration to {DEMO_STORE_DESTINATION} in one atomic
+                  transaction. It runs only when you click it.
+                </p>
+              ) : (
+                <>
+                  <p>{COMMIT_UNAVAILABLE_REASON}</p>
+                  {commitEligibility && commitEligibility.reasons.length > 0 && (
+                    <ul aria-label="Commit requirements not met" className="list-disc pl-5">
+                      {commitEligibility.reasons.map(r => (
+                        <li key={r}>{r}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+            {committing && (
+              <p
+                ref={progressRef}
+                tabIndex={-1}
+                role="status"
+                className="mt-3 rounded-md border border-blue-700 bg-blue-50 p-3 text-sm font-medium text-blue-950 focus:outline-none"
+              >
+                Migration commit in progress. Source and mapping changes are locked until it
+                finishes. Do not close this tab.
+              </p>
+            )}
+            {commitResult && commit.status === 'finished' && (
+              <CommitResultPanel
+                view={commitResult}
+                commit={commit}
+                headingRef={resultRef}
+                idPrefix={`${uid}-dialog`}
+              />
+            )}
           </div>
         </div>
       )}

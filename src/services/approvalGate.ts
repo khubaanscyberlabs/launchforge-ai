@@ -9,6 +9,7 @@
 import type {
   ApprovalEligibility,
   AuditEvent,
+  MigrationCommitResult,
   MigrationCommitRequest,
   MigrationSummary,
   MigrationSummaryTable,
@@ -30,7 +31,7 @@ export function validateConfirmationPhrase(input: string): boolean {
 }
 
 export const COMMIT_UNAVAILABLE_REASON =
-  'Commit is not available yet: the atomic browser-local IndexedDB storage adapter is pending the next milestone. No data will be written.'
+  'Commit stays disabled until the current reconciliation is reviewed and explicitly approved, all five original source files are available, and no commit is running. Nothing is written until you click Commit.'
 
 export const DEMO_STORE_DESCRIPTION =
   'Isolated browser-local IndexedDB demo store in this browser profile only. No customer or production database is involved.'
@@ -285,7 +286,30 @@ export function buildCommitRequest(
 // Workflow reducer (pure: timestamps arrive in actions, so StrictMode replays are harmless)
 // ---------------------------------------------------------------------------------------------
 
+/** User-initiated migration commit. Lives beside the approval it consumed. */
+export interface CommitState {
+  status: 'idle' | 'in-progress' | 'finished'
+  attemptId: number | null
+  runId: number | null
+  bindingKey: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  /** null while running, or when the adapter threw (outcome unknown). */
+  result: MigrationCommitResult | null
+}
+
+export const IDLE_COMMIT: CommitState = {
+  status: 'idle',
+  attemptId: null,
+  runId: null,
+  bindingKey: null,
+  startedAt: null,
+  finishedAt: null,
+  result: null
+}
+
 export interface WorkflowState {
+  commit: CommitState
   run: ReconciliationRun | null
   /** A previous run was withdrawn because its inputs changed. */
   runWithdrawn: boolean
@@ -303,6 +327,23 @@ export type WorkflowAction =
     }
   | { type: 'review-set'; at: string; reviewed: boolean }
   | { type: 'invalidate'; at: string; reason: string; fileNames: string[] | 'all' }
+  | {
+      type: 'commit-started'
+      at: string
+      attemptId: number
+      runId: number
+      bindingKey: string
+    }
+  | {
+      type: 'commit-finished'
+      at: string
+      attemptId: number
+      /** null when the adapter threw: the outcome is unknown. */
+      result: MigrationCommitResult | null
+    }
+  | { type: 'change-blocked'; at: string; what: string }
+  /** The commit request could not be built or authorized; nothing was started or written. */
+  | { type: 'commit-refused'; at: string; reason: string }
   | { type: 'approval-dialog-opened'; at: string }
   | { type: 'approval-cancelled'; at: string }
   | {
@@ -326,6 +367,7 @@ export type WorkflowAction =
     }
 
 export const initialWorkflowState: WorkflowState = {
+  commit: IDLE_COMMIT,
   run: null,
   runWithdrawn: false,
   approval: null,
@@ -340,8 +382,194 @@ function append(state: WorkflowState, event: Omit<AuditEvent, 'id'>): AuditEvent
 const runFileNames = (run: ReconciliationRun): string[] =>
   RECON_TABLES.flatMap(t => (run.snapshot[t] ? [run.snapshot[t]!.file.fileName] : []))
 
+const COUNT_ORDER: ReconTable[] = [
+  'products',
+  'suppliers',
+  'purchases',
+  'payments',
+  'supplier_credits'
+]
+
+function blocked(state: WorkflowState, at: string, what: string): WorkflowState {
+  const detail = `Blocked while a migration commit is in progress: ${what}`
+  const last = state.audit[state.audit.length - 1]
+  // One entry per distinct blocked change during an attempt keeps the trail readable.
+  if (last && last.type === 'change-blocked' && last.detail === detail) return state
+  return {
+    ...state,
+    audit: append(state, {
+      timestamp: at,
+      type: 'change-blocked',
+      outcome: 'blocked',
+      detail,
+      runId: state.commit.runId ?? undefined
+    })
+  }
+}
+
+const BLOCKED_DURING_COMMIT: Partial<Record<WorkflowAction['type'], string>> = {
+  'run-completed': 'a new reconciliation run.',
+  'review-set': 'a review acknowledgment change.',
+  invalidate: 'a source or mapping change.',
+  'approval-submitted': 'an approval submission.',
+  'approval-cancelled': 'closing the approval dialog.',
+  'approval-dialog-opened': 'reopening the approval dialog.'
+}
+
+function commitFinishedEvent(
+  state: WorkflowState,
+  at: string,
+  result: MigrationCommitResult | null
+): Omit<AuditEvent, 'id'> {
+  const runId = state.commit.runId ?? undefined
+  if (result === null) {
+    return {
+      timestamp: at,
+      type: 'commit-failed',
+      outcome: 'outcome-unknown',
+      detail:
+        'The storage operation ended unexpectedly; whether the transaction committed is unknown. No success is claimed.',
+      runId
+    }
+  }
+  const evidence = { importIdentity: result.demoStoreId, sourceSha256: result.sourceSha256 }
+  if (result.ok) {
+    const counts = COUNT_ORDER.map(t => `${t} ${result.recordCounts[t]}`).join(', ')
+    return result.outcome === 'committed'
+      ? {
+          timestamp: at,
+          type: 'commit-succeeded',
+          outcome: 'committed',
+          detail: `Migration committed and verified for reconciliation run ${runId}. Records: ${counts}.`,
+          runId,
+          ...evidence
+        }
+      : {
+          timestamp: at,
+          type: 'commit-duplicate',
+          outcome: 'duplicate-no-op',
+          detail: `An identical import already exists. No new records were written. Records in that import: ${counts}.`,
+          runId,
+          ...evidence
+        }
+  }
+  if (result.phase === 'after-commit') {
+    const committed = result.transactionOutcome === 'committed'
+    return {
+      timestamp: at,
+      type: 'commit-verification-failed',
+      outcome: committed ? 'committed-verification-failed' : 'existing-import-verification-failed',
+      detail: committed
+        ? `The transaction committed, but read-back verification failed (${result.code}). Stored records were not rolled back.`
+        : `An identical import already existed and failed read-back verification (${result.code}). Nothing new was written.`,
+      runId,
+      ...evidence
+    }
+  }
+  return {
+    timestamp: at,
+    type: 'commit-failed',
+    outcome: result.phase === 'transaction' ? 'rolled-back' : 'failed-before-commit',
+    detail:
+      result.phase === 'transaction'
+        ? `The storage transaction failed (${result.code}) and was rolled back. Nothing was written.`
+        : `The commit failed before any write (${result.code}). Nothing was written.`,
+    runId,
+    ...evidence
+  }
+}
+
 export function workflowReducer(state: WorkflowState, action: WorkflowAction): WorkflowState {
+  // While a commit is in progress, nothing that could change the approved snapshot is applied.
+  const blockedWhat =
+    state.commit.status === 'in-progress' ? BLOCKED_DURING_COMMIT[action.type] : undefined
+  if (blockedWhat) return blocked(state, action.at, blockedWhat)
+
   switch (action.type) {
+    case 'change-blocked':
+      return state.commit.status === 'in-progress' ? blocked(state, action.at, action.what) : state
+    case 'commit-started': {
+      if (state.commit.status === 'in-progress') return state
+      const run = state.run
+      const valid =
+        !!run &&
+        run.id === action.runId &&
+        !!state.approval &&
+        state.approval.runId === run.id &&
+        state.approval.bindingKey === action.bindingKey
+      if (!valid) {
+        return {
+          ...state,
+          audit: append(state, {
+            timestamp: action.at,
+            type: 'commit-failed',
+            outcome: 'failed-before-commit',
+            detail:
+              'Commit refused: there is no current recorded approval for this reconciliation. Nothing was written.',
+            runId: run?.id
+          })
+        }
+      }
+      const next: WorkflowState = {
+        ...state,
+        commit: {
+          status: 'in-progress',
+          attemptId: action.attemptId,
+          runId: action.runId,
+          bindingKey: action.bindingKey,
+          startedAt: action.at,
+          finishedAt: null,
+          result: null
+        }
+      }
+      return {
+        ...next,
+        audit: append(next, {
+          timestamp: action.at,
+          type: 'commit-started',
+          outcome: 'started',
+          detail: `User initiated the migration commit for approved reconciliation run ${run!.id}. Source and mapping changes are locked until it finishes.`,
+          runId: run!.id,
+          fileNames: runFileNames(run!)
+        })
+      }
+    }
+    case 'commit-refused':
+      return {
+        ...state,
+        audit: append(state, {
+          timestamp: action.at,
+          type: 'commit-failed',
+          outcome: 'failed-before-commit',
+          detail: `Commit refused before any write: ${action.reason} Nothing was written.`,
+          runId: state.run?.id
+        })
+      }
+    case 'commit-finished': {
+      const matches =
+        state.commit.status === 'in-progress' && state.commit.attemptId === action.attemptId
+      const event = commitFinishedEvent(state, action.at, action.result)
+      if (!matches) {
+        // Never drop a real storage outcome: record it even if its start was not tracked.
+        return {
+          ...state,
+          audit: append(state, {
+            ...event,
+            detail: `${event.detail} (Untracked attempt ${action.attemptId}.)`
+          })
+        }
+      }
+      const next: WorkflowState = {
+        ...state,
+        commit: {
+          ...state.commit,
+          status: 'finished',
+          finishedAt: action.at,
+          result: action.result
+        }
+      }
+      return { ...next, audit: append(next, event) }
+    }
     case 'run-completed': {
       const run: ReconciliationRun = {
         id: state.nextRunId,

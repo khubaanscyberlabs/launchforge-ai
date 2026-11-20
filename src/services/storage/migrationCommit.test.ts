@@ -578,7 +578,9 @@ describe('boundaries', () => {
     }
   })
 
-  it('is not connected to the UI: no component imports the storage engine and Commit stays disabled', () => {
+  // 06B-03 contract: exactly one guarded integration point (App.tsx), no component-level storage
+  // access, and a Commit button that is disabled unless the recomputed eligibility allows it.
+  it('is connected to the UI only through App.tsx, behind conditional Commit authorization', () => {
     const files: string[] = []
     const walk = (dir: string) => {
       for (const n of readdirSync(dir)) {
@@ -588,17 +590,23 @@ describe('boundaries', () => {
       }
     }
     walk(join(process.cwd(), 'src', 'components'))
-    files.push(join(process.cwd(), 'src', 'App.tsx'), join(process.cwd(), 'src', 'main.tsx'))
+    files.push(join(process.cwd(), 'src', 'main.tsx'))
     for (const f of files) {
       const code = readFileSync(f, 'utf8')
       expect(code, f).not.toMatch(
         /services\/storage|fake-indexeddb|createIndexedDbMigrationAdapter|indexedDB/
       )
     }
+    const app = readFileSync(join(process.cwd(), 'src', 'App.tsx'), 'utf8')
+    expect(app).not.toMatch(/fake-indexeddb|\bindexedDB\b/)
+    expect(app.match(/adapter\.commit\(/g)).toHaveLength(1) // a single write path
+    expect(app).toMatch(/const onCommit = async \(\) => \{\s+if \(commitLock\.current\) return/)
     const gate = readFileSync(join(process.cwd(), 'src', 'components', 'ApprovalGate.tsx'), 'utf8')
     expect(gate).toMatch(
-      /<button\s+type="button"\s+disabled\s+aria-describedby=\{`\$\{uid\}-commit-why`\}/
+      /const canCommit = !!commitEligibility\?\.canCommit && !committing && !!onCommit/
     )
+    expect(gate).toMatch(/disabled=\{!canCommit\}/)
+    expect(gate).toMatch(/if \(canCommit\) onCommit\?\.\(\)/)
   })
 
   it('estimates storage quota when available and returns null otherwise', async () => {

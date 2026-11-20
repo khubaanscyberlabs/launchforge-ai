@@ -207,19 +207,29 @@ describe('approval dialog', () => {
     expect(within(dialog()).getByText('Phrase matches.')).toBeInTheDocument()
   })
 
-  it('keeps Commit disabled at every stage and explains why', async () => {
+  // 06B-03 contract: Commit stays disabled through every unauthorized stage, with reasons, and
+  // becomes available only after explicit approval of the current run. No App test here injects a
+  // storage adapter, so nothing can be written even when it becomes enabled.
+  it('keeps Commit disabled until explicit approval, explaining why at each stage', async () => {
     render(<App />)
     await readyForApproval()
     fireEvent.click(openBtn())
     const commit = within(dialog()).getByRole('button', { name: 'Commit' })
     expect(commit).toBeDisabled()
     expect(commit).toHaveAccessibleDescription(
-      /atomic browser-local IndexedDB storage adapter is pending the next milestone\. No data will be written\./
+      /reviewed and explicitly approved.*Nothing is written until you click Commit\..*Record explicit approval first by typing APPROVE MIGRATION\./
     )
-    fireEvent.change(phraseInput(), { target: { value: 'APPROVE MIGRATION' } })
+    fireEvent.change(phraseInput(), { target: { value: 'approve migration' } })
     expect(commit).toBeDisabled()
+    fireEvent.change(phraseInput(), { target: { value: 'APPROVE MIGRATION' } })
+    expect(commit).toBeDisabled() // a matching phrase alone is not approval
     fireEvent.click(recordBtn())
-    expect(within(dialog()).getByRole('button', { name: 'Commit' })).toBeDisabled()
+    const enabled = within(dialog()).getByRole('button', { name: 'Commit' })
+    expect(enabled).toBeEnabled()
+    expect(enabled).toHaveAccessibleDescription(
+      /atomic transaction\. It runs only when you click it\./
+    )
+    expect(auditTypes()).not.toContain('commit-started') // approval never writes by itself
   })
 
   it('records approval in session memory only, without claiming a commit', async () => {

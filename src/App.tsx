@@ -1,4 +1,5 @@
-import { useCallback, useReducer, useState } from 'react'
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react'
+import type { SetStateAction } from 'react'
 import DBFUpload from './components/DBFUpload'
 import MappingEditor from './components/MappingEditor'
 import PreviewPanel from './components/PreviewPanel'
@@ -6,7 +7,20 @@ import ReconciliationDashboard from './components/ReconciliationDashboard'
 import ApprovalGate from './components/ApprovalGate'
 import AuditTrailPanel from './components/AuditTrailPanel'
 import { initialWorkflowState, workflowReducer } from './services/approvalGate'
-import type { ReconciliationRun } from './types/approval'
+import type {
+  MigrationCommitAdapter,
+  MigrationCommitResult,
+  ReconciliationRun
+} from './types/approval'
+import {
+  describeCommitResult,
+  evaluateCommitEligibility,
+  sourcesForRun
+} from './services/commitWorkflow'
+import {
+  buildAtomicMigrationRequest,
+  createIndexedDbMigrationAdapter
+} from './services/storage/migrationCommit'
 import type { ReconciliationResult } from './types/reconciliation'
 import SchemaInspector from './components/SchemaInspector'
 import type { ConfirmedMapping, TableEditState } from './types/mapping'
@@ -16,43 +30,89 @@ import './App.css'
 
 const now = () => new Date().toISOString()
 
-function App() {
-  // Reconciliation run, review acknowledgment, explicit approval and the audit trail. One pure
-  // reducer owns them, so they survive remounts and invalidation is applied atomically. Memory only.
+interface AppProps {
+  /**
+   * Storage adapter used only when the user clicks Commit. Defaults to the atomic browser-local
+   * IndexedDB adapter; tests inject one backed by an isolated in-memory IndexedDB.
+   */
+  commitAdapter?: MigrationCommitAdapter
+}
+
+function App({ commitAdapter }: AppProps = {}) {
+  // Reconciliation run, review acknowledgment, explicit approval, commit state and the audit
+  // trail. One pure reducer owns them, so they survive remounts and invalidation is applied
+  // atomically. Memory only.
   const [workflow, dispatch] = useReducer(workflowReducer, initialWorkflowState)
+  const adapter = useMemo(() => commitAdapter ?? createIndexedDbMigrationAdapter(), [commitAdapter])
+
+  // Set synchronously when a commit starts, so a second click or any queued change in the same
+  // tick sees it before React re-renders. Every mutation handler below checks it.
+  const commitLock = useRef(false)
+  const attemptCounter = useRef(0)
+  const blockIfCommitting = useCallback((what: string): boolean => {
+    if (!commitLock.current) return false
+    dispatch({ type: 'change-blocked', at: now(), what })
+    return true
+  }, [])
 
   // Parsed files live in React memory only; nothing is written to storage.
   const [parsedFiles, setParsedFiles] = useState<ParsedFile[]>([])
+  // The exact original bytes each loaded ParsedFile was parsed from, keyed by that object.
+  // Browser memory only: never persisted, transmitted or logged.
+  const [sourceBytes, setSourceBytes] = useState<Map<ParsedFile, Uint8Array>>(new Map())
 
-  const addParsedFiles = useCallback((incoming: ParsedFile[]) => {
-    dispatch({
-      type: 'invalidate',
-      at: now(),
-      reason: 'a source file was loaded or replaced.',
-      fileNames: incoming.map(f => f.fileName)
-    })
-    setParsedFiles(previous => {
-      const next = [...previous]
-      for (const file of incoming) {
-        const index = next.findIndex(f => f.fileName.toLowerCase() === file.fileName.toLowerCase())
-        if (index >= 0) next[index] = file
-        else next.push(file)
-      }
-      return next
-    })
-  }, [])
+  const addParsedFiles = useCallback(
+    (incoming: { file: ParsedFile; bytes: Uint8Array }[]) => {
+      if (blockIfCommitting('loading or replacing a source file.')) return
+      const names = new Set(incoming.map(i => i.file.fileName.toLowerCase()))
+      // Bytes are attached to the final ParsedFile object in the same update, so a file and its
+      // bytes can never be paired with another object. A replaced same-name file loses its bytes.
+      setSourceBytes(previous => {
+        const next = new Map([...previous].filter(([f]) => !names.has(f.fileName.toLowerCase())))
+        for (const { file, bytes } of incoming) next.set(file, bytes)
+        return next
+      })
+      dispatch({
+        type: 'invalidate',
+        at: now(),
+        reason: 'a source file was loaded or replaced.',
+        fileNames: incoming.map(i => i.file.fileName)
+      })
+      setParsedFiles(previous => {
+        const next = [...previous]
+        for (const { file } of incoming) {
+          const index = next.findIndex(
+            f => f.fileName.toLowerCase() === file.fileName.toLowerCase()
+          )
+          if (index >= 0) next[index] = file
+          else next.push(file)
+        }
+        return next
+      })
+    },
+    [blockIfCommitting]
+  )
 
   // Trust is assigned here, by which loading action produced the file, never from its contents.
   const addSampleFiles = useCallback(
-    (incoming: ParsedFile[]) =>
-      addParsedFiles(incoming.map(f => ({ ...f, origin: 'bundled-synthetic' as const }))),
+    (incoming: ParsedFile[], bytes?: Map<ParsedFile, Uint8Array>) =>
+      addParsedFiles(
+        incoming.flatMap(f => {
+          const b = bytes?.get(f)
+          return b ? [{ file: { ...f, origin: 'bundled-synthetic' as const }, bytes: b }] : []
+        })
+      ),
     [addParsedFiles]
   )
   const addParsedFile = useCallback(
-    (file: ParsedFile) => addParsedFiles([{ ...file, origin: 'manual-upload' as const }]),
+    (file: ParsedFile, bytes?: Uint8Array) => {
+      if (bytes) addParsedFiles([{ file: { ...file, origin: 'manual-upload' as const }, bytes }])
+    },
     [addParsedFiles]
   )
   const clearParsedFiles = useCallback(() => {
+    if (blockIfCommitting('clearing the loaded files.')) return
+    setSourceBytes(new Map())
     dispatch({
       type: 'invalidate',
       at: now(),
@@ -60,16 +120,24 @@ function App() {
       fileNames: 'all'
     })
     setParsedFiles([])
-  }, [])
+  }, [blockIfCommitting])
 
   // Single source of truth for every table's mapping edits and exact confirmed snapshot, keyed by
   // the loaded ParsedFile object. Selecting a different table in any panel never touches these.
   // A replaced or reloaded file is a new object, so its old edits and confirmation no longer apply.
   // Memory only.
-  const [editStates, setEditStates] = useState<Map<ParsedFile, TableEditState>>(new Map())
+  const [editStates, setEditStatesRaw] = useState<Map<ParsedFile, TableEditState>>(new Map())
+  const setEditStates = useCallback(
+    (action: SetStateAction<Map<ParsedFile, TableEditState>>) => {
+      if (blockIfCommitting('editing a mapping.')) return
+      setEditStatesRaw(action)
+    },
+    [blockIfCommitting]
+  )
   const [confirmations, setConfirmations] = useState<Map<ParsedFile, ConfirmedMapping>>(new Map())
   const confirmMapping = useCallback(
     (file: ParsedFile, confirmed: ConfirmedMapping) => {
+      if (blockIfCommitting('confirming a mapping.')) return
       // Re-confirming an unchanged mapping keeps the existing snapshot, so nothing downstream moves.
       if (confirmations.get(file)?.signature === confirmed.signature) return
       dispatch({
@@ -80,10 +148,11 @@ function App() {
       })
       setConfirmations(previous => new Map(previous).set(file, confirmed))
     },
-    [confirmations]
+    [confirmations, blockIfCommitting]
   )
   const withdrawMapping = useCallback(
     (file: ParsedFile) => {
+      if (blockIfCommitting('editing a confirmed mapping.')) return
       if (!confirmations.has(file)) return
       dispatch({
         type: 'invalidate',
@@ -98,7 +167,7 @@ function App() {
         return next
       })
     },
-    [confirmations]
+    [confirmations, blockIfCommitting]
   )
 
   const onRunCompleted = useCallback(
@@ -121,6 +190,84 @@ function App() {
   const liveConfirmations = new Map(
     [...confirmations].filter(([file]) => parsedFiles.includes(file))
   )
+  const liveSourceBytes = new Map([...sourceBytes].filter(([file]) => parsedFiles.includes(file)))
+  const commitEligibility = evaluateCommitEligibility({
+    files: parsedFiles,
+    confirmations: liveConfirmations,
+    run: workflow.run,
+    approval: workflow.approval,
+    sourceBytes: liveSourceBytes,
+    commit: workflow.commit
+  })
+
+  /**
+   * The only migration write path: a deliberate user click. Authorization is recomputed from this
+   * render's state immediately before the request is built, the lock is taken synchronously, and
+   * the existing atomic adapter re-validates the whole request on its own.
+   */
+  const onCommit = async () => {
+    if (commitLock.current) return
+    const check = evaluateCommitEligibility({
+      files: parsedFiles,
+      confirmations: liveConfirmations,
+      run: workflow.run,
+      approval: workflow.approval,
+      sourceBytes: liveSourceBytes,
+      commit: workflow.commit
+    })
+    const run = workflow.run
+    const approval = workflow.approval
+    if (!check.canCommit || !run || !approval || check.bindingKey === null) return
+    commitLock.current = true
+    const attemptId = ++attemptCounter.current
+    const committedAt = now()
+    let request
+    try {
+      const { sources } = sourcesForRun(run, liveSourceBytes)
+      request = buildAtomicMigrationRequest(
+        approval,
+        { files: parsedFiles, confirmations: liveConfirmations, run },
+        sources,
+        committedAt
+      )
+    } catch {
+      commitLock.current = false
+      dispatch({
+        type: 'commit-refused',
+        at: now(),
+        reason: 'the approval is not current for this exact snapshot.'
+      })
+      return
+    }
+    const start = {
+      type: 'commit-started' as const,
+      at: committedAt,
+      attemptId,
+      runId: run.id,
+      bindingKey: check.bindingKey
+    }
+    // The reducer is pure: confirm it accepts this start before any write is attempted.
+    const predicted = workflowReducer(workflow, start)
+    if (predicted.commit.status !== 'in-progress' || predicted.commit.attemptId !== attemptId) {
+      commitLock.current = false
+      dispatch({
+        type: 'commit-refused',
+        at: now(),
+        reason: 'the workflow did not accept the commit start.'
+      })
+      return
+    }
+    dispatch(start)
+    let result: MigrationCommitResult | null
+    try {
+      result = await adapter.commit(request)
+    } catch {
+      result = null // the adapter should never throw; if it does, the outcome is unknown
+    }
+    dispatch({ type: 'commit-finished', at: now(), attemptId, result })
+    commitLock.current = false
+  }
+
   // Passes raw state from this render only. The reducer decides; nothing here is a decision.
   const onApprovalSubmit = (phrase: string, runId: number | null, bindingKey: string | null) =>
     dispatch({
@@ -176,6 +323,14 @@ function App() {
             onOpened={onApprovalOpened}
             onCancelled={onApprovalCancelled}
             onSubmit={onApprovalSubmit}
+            commit={workflow.commit}
+            commitEligibility={commitEligibility}
+            commitResult={
+              workflow.commit.status === 'finished'
+                ? describeCommitResult(workflow.commit.result)
+                : null
+            }
+            onCommit={() => void onCommit()}
           />
           <AuditTrailPanel events={workflow.audit} />
           <div className="mb-8">

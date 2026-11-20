@@ -430,9 +430,11 @@ describe('summary and commit boundary', () => {
     ).toThrow()
   })
 
-  it('states that commit is unavailable pending storage integration', () => {
-    expect(COMMIT_UNAVAILABLE_REASON).toMatch(
-      /pending the next milestone\. No data will be written\./
-    )
+  // 06B-03 contract: Commit is conditionally authorized, never available by default.
+  it('states the conditional commit requirements and that nothing is written without a click', () => {
+    expect(COMMIT_UNAVAILABLE_REASON).toMatch(/reviewed and explicitly approved/)
+    expect(COMMIT_UNAVAILABLE_REASON).toMatch(/all five original source files are available/)
+    expect(COMMIT_UNAVAILABLE_REASON).toMatch(/no commit is running/)
+    expect(COMMIT_UNAVAILABLE_REASON).toMatch(/Nothing is written until you click Commit\./)
   })
 })

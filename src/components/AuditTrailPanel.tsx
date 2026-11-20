@@ -18,7 +18,10 @@ export default function AuditTrailPanel({ events }: AuditTrailPanelProps) {
       </h2>
       <p className="mt-1 text-sm text-slate-700">
         Review and approval events in this browser session. Kept in memory only and cleared when the
-        page is reloaded. No migration commit has been performed in this session.
+        page is reloaded.{' '}
+        {events.some(e => e.type === 'commit-started')
+          ? 'Commit events show the outcome the storage engine actually reported.'
+          : 'No migration commit has been performed in this session.'}
       </p>
       {events.length === 0 ? (
         <p className="mt-3 text-sm text-slate-800">No events yet.</p>
@@ -49,7 +52,26 @@ export default function AuditTrailPanel({ events }: AuditTrailPanelProps) {
                     {e.type}
                   </th>
                   <td className="p-2">{e.outcome}</td>
-                  <td className="p-2">{e.detail}</td>
+                  <td className="p-2">
+                    {e.detail}
+                    {e.importIdentity && (
+                      <span className="mt-1 block break-all font-mono text-xs">
+                        Import identity: {e.importIdentity}
+                      </span>
+                    )}
+                    {e.sourceSha256 && Object.keys(e.sourceSha256).length > 0 && (
+                      <ul
+                        aria-label={`Source SHA-256 digests for event ${e.id}`}
+                        className="mt-1 font-mono text-xs"
+                      >
+                        {Object.entries(e.sourceSha256).map(([table, sha]) => (
+                          <li key={table} className="break-all">
+                            {table}.dbf SHA-256 {sha}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
