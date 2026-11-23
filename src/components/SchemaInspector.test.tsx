@@ -219,15 +219,15 @@ describe('validation warnings', () => {
 })
 
 describe('project status', () => {
-  it('marks Task 1.5 as pending browser acceptance and later work as not started', () => {
+  it('describes completed synthetic browser acceptance and migration features', () => {
     render(<App />)
     expect(
       screen.getByText(
-        /Task 1\.5: Schema Inspector implemented; pending independent browser acceptance/
+        /Task 1\.5: Schema Inspector implemented; synthetic browser acceptance completed/
       )
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Not started: mapping, reconciliation, approval, migration and IndexedDB/)
+      screen.getByText(/Implemented and browser-verified with synthetic data: mappings/)
     ).toBeInTheDocument()
     expect(
       screen.queryByText(

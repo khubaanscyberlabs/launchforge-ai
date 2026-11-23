@@ -349,7 +349,7 @@ function App({ commitAdapter }: AppProps = {}) {
               <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
                 <div className="flex items-center">
                   <div className="w-3 h-3 bg-blue-500 rounded-full mr-3"></div>
-                  <span className="font-medium text-blue-800">Next Steps</span>
+                  <span className="font-medium text-blue-800">Implementation Status</span>
                 </div>
                 <ul className="mt-2 space-y-1 text-blue-700">
                   <li>
@@ -358,11 +358,12 @@ function App({ commitAdapter }: AppProps = {}) {
                   <li>• Task 1.3: Upload and validation UI implemented</li>
                   <li>• Task 1.4: Synthetic sample data and Load Sample Data implemented</li>
                   <li>
-                    • Task 1.5: Schema Inspector implemented; pending independent browser acceptance
+                    • Task 1.5: Schema Inspector implemented; synthetic browser acceptance completed
                   </li>
                   <li>
-                    • Not started: mapping, reconciliation, approval, migration and IndexedDB
-                    persistence
+                    • Implemented and browser-verified with synthetic data: mappings,
+                    reconciliation, explicit approval, atomic IndexedDB migration, persistence and
+                    duplicate detection
                   </li>
                 </ul>
               </div>

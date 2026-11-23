@@ -23,9 +23,9 @@ describe('App', () => {
   it('shows project status information', () => {
     render(<App />)
     const statusElement = screen.getByText(/Task 1.1 Complete/i)
-    const nextStepsElement = screen.getByText(/Next Steps/i)
+    const implementationStatusElement = screen.getByText(/Implementation Status/i)
     expect(statusElement).toBeDefined()
-    expect(nextStepsElement).toBeDefined()
+    expect(implementationStatusElement).toBeDefined()
   })
 
   it('displays available commands', () => {
