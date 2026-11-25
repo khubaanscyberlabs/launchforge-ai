@@ -33,3 +33,570 @@
     border-color: currentColor !important;
   }
 }
+
+/* LaunchForge Electric Resurrection Command Center */
+.launchforge-shell {
+  background:
+    radial-gradient(
+      circle at 7% 0%,
+      rgba(174, 64, 255, 0.36),
+      transparent 37%
+    ),
+    radial-gradient(
+      circle at 96% 8%,
+      rgba(255, 145, 49, 0.25),
+      transparent 32%
+    ),
+    linear-gradient(145deg, #0c0918 0%, #24103f 55%, #100d22 100%);
+}
+
+.launchforge-shell > div > main {
+  border: 1px solid rgba(185, 137, 255, 0.25);
+  box-shadow: 0 30px 85px rgba(4, 2, 14, 0.35);
+}
+
+.launchforge-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1.5rem, 4vw, 3.25rem);
+  border: 1px solid rgba(219, 151, 255, 0.64);
+  border-radius: 1.4rem;
+  background:
+    radial-gradient(
+      circle at 95% 8%,
+      rgba(255, 155, 56, 0.25),
+      transparent 38%
+    ),
+    linear-gradient(
+      115deg,
+      #150c30 0%,
+      #38136e 55%,
+      #641b77 100%
+    );
+  box-shadow:
+    0 0 0 1px rgba(156, 75, 255, 0.16),
+    0 22px 70px rgba(114, 36, 185, 0.38);
+}
+
+.launchforge-hero::before {
+  position: absolute;
+  z-index: 0;
+  top: -8rem;
+  right: -6rem;
+  width: 27rem;
+  height: 27rem;
+  border: 1px solid rgba(255, 175, 77, 0.27);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 137, 42, 0.22),
+    transparent 70%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.launchforge-hero::after {
+  position: absolute;
+  z-index: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: linear-gradient(
+    90deg,
+    #a43aff,
+    #d946ef,
+    #ff9b38
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.launchforge-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.launchforge-hero-topline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+  margin-bottom: 1.7rem;
+}
+
+.launchforge-logo {
+  display: inline-flex;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 186, 87, 0.7);
+  border-radius: 1rem;
+  background: linear-gradient(145deg, #9c35fa, #5724a0);
+  color: #ffb44a;
+  box-shadow: 0 0 26px rgba(193, 93, 255, 0.4);
+}
+
+.launchforge-logo-icon {
+  width: 2rem;
+  height: 2rem;
+}
+
+.launchforge-eyebrow {
+  color: #ffd39d;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+}
+
+.launchforge-hero-trust {
+  margin-left: auto;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgba(96, 231, 181, 0.5);
+  border-radius: 999px;
+  background: rgba(8, 64, 56, 0.6);
+  color: #a9f7da;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.launchforge-hero h1 {
+  color: #ffffff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.2);
+}
+
+.launchforge-hero p {
+  color: #f1ddff;
+}
+
+.launchforge-hero .launchforge-hero-tagline {
+  margin: 0.65rem 0 1rem;
+  color: #ffffff;
+  font-size: clamp(1.45rem, 3vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.025em;
+}
+
+.launchforge-hero-tagline strong {
+  color: #ffb44a;
+  font-weight: 800;
+}
+
+.launchforge-hero > div.mt-4 {
+  color: #d9c7f4;
+}
+
+@media (max-width: 640px) {
+  .launchforge-hero {
+    padding: 1.5rem;
+  }
+
+  .launchforge-hero-topline {
+    gap: 0.7rem;
+    margin-bottom: 1.4rem;
+  }
+
+  .launchforge-hero-trust {
+    margin-left: 0;
+  }
+
+  .launchforge-eyebrow {
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+  }
+}
+
+@media print {
+  .launchforge-shell {
+    background: white !important;
+  }
+
+  .launchforge-hero {
+    border-color: #111827 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+
+  .launchforge-hero h1,
+  .launchforge-hero p,
+  .launchforge-hero .launchforge-hero-tagline,
+  .launchforge-hero-tagline strong,
+  .launchforge-eyebrow,
+  .launchforge-hero-trust,
+  .launchforge-hero > div.mt-4 {
+    color: #111827 !important;
+  }
+
+  .launchforge-hero::before,
+  .launchforge-hero::after {
+    display: none !important;
+  }
+}
+
+/* LaunchForge Resurrection Workbench v2 */
+
+.launchforge-hero-facts {
+  color: #e9d2ff;
+}
+
+.launchforge-journey {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid rgba(187, 113, 255, 0.65);
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(
+      circle at 95% 10%,
+      rgba(255, 157, 55, 0.14),
+      transparent 40%
+    ),
+    linear-gradient(120deg, #1b102f, #35184e);
+  box-shadow: 0 18px 55px rgba(7, 2, 21, 0.3);
+}
+
+.launchforge-journey-eyebrow {
+  margin-bottom: 0.5rem;
+  color: #ffb44a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.launchforge-journey h2 {
+  margin-bottom: 0.5rem;
+  color: #ffffff;
+  font-size: clamp(1.35rem, 2.5vw, 1.9rem);
+  font-weight: 800;
+}
+
+.launchforge-journey-help {
+  margin-bottom: 1.5rem;
+  color: #ded0ed;
+  font-size: 0.875rem;
+}
+
+.launchforge-journey-steps {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  counter-reset: resurrection;
+}
+
+.launchforge-journey-steps li {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 5.5rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.25rem;
+  border: 1px solid rgba(184, 128, 255, 0.5);
+  border-radius: 0.75rem;
+  background: rgba(103, 45, 150, 0.3);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.launchforge-journey-steps li::before {
+  counter-increment: resurrection;
+  content: counter(resurrection, decimal-leading-zero);
+  color: #ffba64;
+  font-size: 1.1rem;
+  font-weight: 900;
+}
+
+.launchforge-journey-steps li:last-child {
+  border-color: rgba(73, 221, 170, 0.7);
+}
+
+.launchforge-journey-steps li:last-child::before {
+  color: #63e8b7;
+}
+
+.launchforge-shell .launchforge-workbench {
+  border: 1px solid rgba(183, 125, 247, 0.45);
+  background: linear-gradient(155deg, #25173a, #170f2b);
+  box-shadow: 0 25px 75px rgba(5, 2, 18, 0.45);
+}
+
+.launchforge-workbench .launchforge-support-heading {
+  color: #ffffff;
+}
+
+.launchforge-workbench > .border-t {
+  border-top-color: rgba(205, 162, 255, 0.45);
+}
+
+.launchforge-shell footer {
+  color: #dac9ed;
+}
+
+@media (max-width: 760px) {
+  .launchforge-journey-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .launchforge-journey-steps li {
+    min-height: 4.5rem;
+  }
+}
+
+@media print {
+  .launchforge-journey,
+  .launchforge-shell .launchforge-workbench {
+    border-color: #111827 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+
+  .launchforge-journey h2,
+  .launchforge-journey-eyebrow,
+  .launchforge-journey-help,
+  .launchforge-journey-steps li,
+  .launchforge-workbench .launchforge-support-heading {
+    color: #111827 !important;
+  }
+}
+
+/* LaunchForge Clickable Journey Navigation */
+
+html {
+  scroll-behavior: smooth;
+}
+
+.launchforge-nav-target {
+  scroll-margin-top: 2rem;
+}
+
+.launchforge-journey-steps li {
+  gap: 0;
+  padding: 0;
+}
+
+.launchforge-journey-steps li::before {
+  position: absolute;
+  top: 0.7rem;
+  right: 0;
+  left: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
+.launchforge-journey-steps a {
+  display: flex;
+  width: 100%;
+  min-height: 5.5rem;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 2.4rem 0.35rem 0.9rem;
+  border-radius: inherit;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 160ms ease;
+}
+
+.launchforge-journey-steps a:hover {
+  background: rgba(195, 125, 255, 0.22);
+}
+
+.launchforge-journey-steps a:focus-visible {
+  outline: 3px solid #ffb44a;
+  outline-offset: 3px;
+}
+
+.launchforge-journey-steps li:last-child {
+  border-color: rgba(184, 128, 255, 0.5);
+}
+
+.launchforge-journey-steps li:last-child::before {
+  color: #ffba64;
+}
+
+@media (max-width: 760px) {
+  .launchforge-journey-steps a {
+    min-height: 4.5rem;
+    padding-top: 2rem;
+    padding-bottom: 0.65rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  .launchforge-journey-steps a {
+    transition: none;
+  }
+}
+
+/* LaunchForge Ignition Intro v1 */
+
+.launchforge-intro-screen {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 45%,
+      rgba(127, 44, 225, 0.36), transparent 45%),
+    linear-gradient(145deg, #080512, #1b0b34 65%, #090716);
+  color: white;
+  animation: launchforge-veil 3400ms ease-in-out both;
+}
+
+.launchforge-intro-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+.launchforge-intro-mark {
+  display: grid;
+  width: 7rem;
+  height: 7rem;
+  place-items: center;
+  border: 2px solid #bd6aff;
+  border-radius: 1.75rem;
+  background: linear-gradient(145deg, #6921c0, #2b1251);
+  color: #ffb44a;
+  box-shadow:
+    0 0 45px rgba(184, 83, 255, 0.4),
+    0 0 70px rgba(255, 165, 58, 0.14);
+  animation: launchforge-ignite 900ms ease-out both;
+}
+
+.launchforge-intro-mark svg {
+  width: 4rem;
+  height: 4rem;
+}
+
+.launchforge-intro-title {
+  font-size: clamp(1.8rem, 6vw, 3rem);
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  animation: launchforge-appear 650ms 200ms both;
+}
+
+.launchforge-intro-kicker {
+  color: #ffbc69;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  animation: launchforge-appear 650ms 350ms both;
+}
+
+.launchforge-intro-traces {
+  display: flex;
+  gap: 0.45rem;
+  margin: 0.5rem 0;
+}
+
+.launchforge-intro-traces span {
+  width: 1.8rem;
+  height: 3px;
+  border-radius: 99px;
+  background: #bd6aff;
+  animation: launchforge-trace 600ms ease-out both;
+}
+
+.launchforge-intro-traces span:nth-child(2) { animation-delay: 100ms; }
+.launchforge-intro-traces span:nth-child(3) { animation-delay: 180ms; }
+.launchforge-intro-traces span:nth-child(4) { animation-delay: 260ms; }
+.launchforge-intro-traces span:nth-child(5) { animation-delay: 340ms; }
+.launchforge-intro-traces span:nth-child(6) { animation-delay: 420ms; }
+.launchforge-intro-traces span:nth-child(7) {
+  animation-delay: 500ms;
+  background: #ffb44a;
+}
+
+.launchforge-intro-subtitle {
+  max-width: 26rem;
+  color: #dfc7ef;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  animation: launchforge-appear 600ms 500ms both;
+}
+
+.launchforge-intro-skip {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  padding: 0.55rem 1rem;
+  border: 1px solid rgba(226, 198, 255, 0.5);
+  border-radius: 999px;
+  background: rgba(41, 23, 72, 0.85);
+  color: #ffffff;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.launchforge-intro-skip:focus-visible {
+  outline: 3px solid #ffb44a;
+  outline-offset: 3px;
+}
+
+@keyframes launchforge-ignite {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+    filter: brightness(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1);
+  }
+}
+
+@keyframes launchforge-appear {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes launchforge-trace {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+@keyframes launchforge-veil {
+  0%, 82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launchforge-intro-screen,
+  .launchforge-intro-mark,
+  .launchforge-intro-title,
+  .launchforge-intro-kicker,
+  .launchforge-intro-traces span,
+  .launchforge-intro-subtitle {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .launchforge-intro-screen {
+    display: none !important;
+  }
+}
