@@ -559,7 +559,10 @@ function App({ commitAdapter }: AppProps = {}) {
         <footer className="mt-8 text-center text-slate-500 text-sm">
           <p>
             LaunchForge AI — Legacy Revival Studio • Kiro-Assisted Implementation •{' '}
-            <span className="font-medium">No data leaves your browser</span>
+            <span className="font-medium">
+              Core migration stays in this browser; optional AI may contact a configured model
+              service
+            </span>
           </p>
         </footer>
       </div>
