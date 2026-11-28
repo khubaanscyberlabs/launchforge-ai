@@ -160,7 +160,7 @@ describe('approval dialog', () => {
     expect(summary).toHaveTextContent('Outstanding balance75980717 minor units ($759,807.17)')
     expect(summary).toHaveTextContent('Supplier accounts24')
     expect(summary).toHaveTextContent(
-      /Isolated browser-local IndexedDB demo store.*No customer or production database is involved\..*Not active yet/
+      /Isolated browser-local IndexedDB demo store.*No customer or production database is involved\..*Written only by the Commit action/
     )
     const table = within(d).getByRole('table', { name: 'Source files and record counts' })
     const rows = within(table).getAllByRole('row').slice(1)

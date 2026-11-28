@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
 import { parseSourceSnapshot, readSourceSnapshot } from '@/services/sourceBytes'
 import type { ParseResult } from '@/types/dbf'
@@ -27,6 +27,7 @@ interface DBFUploadProps {
 }
 
 export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
+  const uid = useId()
   const [state, setState] = useState<UploadState>(initialState)
   const [dragging, setDragging] = useState(false)
   const requestId = useRef(0)
@@ -165,6 +166,8 @@ export default function DBFUpload({ onFileParsed }: DBFUploadProps = {}) {
         </p>
 
         <input
+          id={`${uid}-file`}
+          name="dbf-file"
           type="file"
           accept=".dbf,.DBF"
           aria-label="Choose DBF file"

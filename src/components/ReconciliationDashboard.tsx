@@ -2,11 +2,15 @@ import { useId, useState } from 'react'
 import { RECON_TABLES, generateReconciliationReport, reconcile } from '@/services/reconciliation'
 import type { ReconciliationInput } from '@/services/reconciliation'
 import { formatMinorUnits } from '@/services/previewTransform'
+import type { CurrencyConfig } from '@/services/previewTransform'
+import { resolveCurrencyIdentity } from '@/services/reconciliation'
 import type { ConfirmedMapping } from '@/types/mapping'
 import type { ParsedFile } from '@/types/schema'
 import type { ReconStatus, ReconTable, ReconciliationResult } from '@/types/reconciliation'
 import type { ReconciliationRun } from '@/types/approval'
 import { isRunCurrent } from '@/services/approvalGate'
+import { WORKFLOW_STAGE_TEXT } from '@/services/commitWorkflow'
+import type { WorkflowStage } from '@/services/commitWorkflow'
 
 interface ReconciliationDashboardProps {
   files: ParsedFile[]
@@ -21,6 +25,11 @@ interface ReconciliationDashboardProps {
   withdrawn?: boolean
   onRunCompleted?: (result: ReconciliationResult, snapshot: ReconciliationRun['snapshot']) => void
   onReviewChange?: (reviewed: boolean) => void
+  /**
+   * Later workflow stage (approval, commit) computed by the application. Only changes wording;
+   * it never enables or disables review. Without it the wording covers review stages only.
+   */
+  stage?: WorkflowStage
 }
 
 const STATUS_TEXT: Record<ReconStatus, { label: string; explanation: string; classes: string }> = {
@@ -68,8 +77,8 @@ const EXCEPTION_HELP: Record<string, string> = {
 const SEVERITY_LABEL = { error: 'Error', warning: 'Warning', info: 'Info' } as const
 const SEVERITY_MARK = { error: '✖', warning: '⚠', info: 'ℹ' } as const
 
-const money = (value: number | null): string =>
-  value === null ? 'Not computed' : `${value} minor units (${formatMinorUnits(value)})`
+const money = (value: number | null, currency: CurrencyConfig): string =>
+  value === null ? 'Not computed' : `${value} minor units (${formatMinorUnits(value, currency)})`
 
 function tableConfirmation(
   table: ReconTable,
@@ -86,7 +95,8 @@ export default function ReconciliationDashboard({
   run: controlledRun,
   withdrawn: controlledWithdrawn,
   onRunCompleted,
-  onReviewChange
+  onReviewChange,
+  stage: appStage
 }: ReconciliationDashboardProps) {
   const uid = useId()
   const controlled = onRunCompleted !== undefined
@@ -160,7 +170,10 @@ export default function ReconciliationDashboard({
 
   const result = run?.result
   const status = result ? STATUS_TEXT[result.status] : null
+  const currency = resolveCurrencyIdentity(result?.tableAudits ?? [])
   const canReview = result?.status === 'passed' || result?.status === 'passed-with-warnings'
+  const stage: WorkflowStage =
+    appStage ?? (run?.reviewed && canReview ? 'review-acknowledged' : 'review-pending')
   const errors = result?.exceptions.filter(e => e.severity === 'error') ?? []
   const warnings = result?.exceptions.filter(e => e.severity === 'warning') ?? []
 
@@ -245,7 +258,7 @@ export default function ReconciliationDashboard({
             <p className="text-lg font-bold">Reconciliation status: {status.label}</p>
             <p className="text-sm">{status.explanation}</p>
             <p className="mt-1 text-sm font-medium">
-              Migration approval: not performed. This result is not an approved migration.
+              {WORKFLOW_STAGE_TEXT[stage].reconciliationBanner}
             </p>
           </div>
 
@@ -267,6 +280,11 @@ export default function ReconciliationDashboard({
           {result.aggregate && (
             <>
               <h3 className="mt-6 font-semibold text-slate-900">Totals</h3>
+              <p data-currency-verified={currency.verified} className="mt-1 text-sm text-slate-800">
+                {currency.verified
+                  ? 'Currency: fictional USD demo ledger (bundled synthetic dataset).'
+                  : 'Currency unverified: this data carries no trusted currency metadata, so no currency symbol is shown. Amounts are integer minor units.'}
+              </p>
               <dl
                 aria-label="Reconciliation totals"
                 className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -280,7 +298,7 @@ export default function ReconciliationDashboard({
                   <div key={label as string} className="rounded-md bg-white p-3">
                     <dt className="text-xs text-slate-700">{label as string}</dt>
                     <dd className="font-semibold text-slate-900">
-                      {money(value as number | null)}
+                      {money(value as number | null, currency.display)}
                     </dd>
                   </div>
                 ))}
@@ -291,7 +309,7 @@ export default function ReconciliationDashboard({
                 <div className="rounded-md bg-white p-3">
                   <dt className="text-xs text-slate-700">Unattributed net amount</dt>
                   <dd className="font-semibold text-slate-900">
-                    {money(result.aggregate.unattributedNet)}
+                    {money(result.aggregate.unattributedNet, currency.display)}
                   </dd>
                 </div>
                 <div className="rounded-md bg-white p-3">
@@ -458,7 +476,7 @@ export default function ReconciliationDashboard({
                         <td className="p-2 font-mono">
                           {s.outstandingBalance === null
                             ? 'Not computed'
-                            : `${s.outstandingBalance} (${formatMinorUnits(s.outstandingBalance)})`}
+                            : `${s.outstandingBalance} (${formatMinorUnits(s.outstandingBalance, currency.display)})`}
                         </td>
                         <td className="p-2">
                           {s.status === 'credit-surplus' && (
@@ -571,6 +589,8 @@ export default function ReconciliationDashboard({
           <div className="mt-6 space-y-3">
             <label className="flex items-start gap-2 text-sm text-slate-900">
               <input
+                id={`${uid}-reviewed`}
+                name="reconciliation-reviewed"
                 type="checkbox"
                 checked={run?.reviewed ?? false}
                 disabled={!canReview}
@@ -587,7 +607,7 @@ export default function ReconciliationDashboard({
             </p>
             {run?.reviewed && canReview && (
               <p role="status" className="text-sm font-medium text-emerald-900">
-                Review acknowledged in memory. No migration has been approved or performed.
+                {WORKFLOW_STAGE_TEXT[stage].reviewNote}
               </p>
             )}
             <button

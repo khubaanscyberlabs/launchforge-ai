@@ -9,6 +9,11 @@ It demonstrates how legacy DBF business records can be inspected,
 mapped, reconciled, reviewed and imported into a browser-local
 demo store without silently changing financial values.
 
+**Live demonstration:** <https://launchforge-ai-atq.pages.dev/>
+
+The live site is a static application. Record processing and migration storage are browser-local. Optional AI assistance sends limited schema metadata to a locally configured Ollama endpoint only when requested.
+Use the bundled synthetic data to try it; do not load confidential records.
+
 ## Why LaunchForge Exists
 
 Legacy business systems can contain years of important operational
@@ -23,6 +28,24 @@ human approval and evidence of the final result.
 
 LaunchForge AI focuses on those safeguards.
 
+## Who It Is For
+
+Small and mid-sized businesses, consultants and developers who inherit
+dBase/DBF data from an older point-of-sale or inventory system and need
+to check what a migration would do to supplier, purchase, payment and
+credit figures before trusting it.
+
+LaunchForge is a demonstration of that review process. It is not a
+turnkey migration service.
+
+## Legacy DBF Recovery
+
+The parser reads dBase III and dBase IV files (version bytes 0x03 and
+0x04) with character, numeric, date, logical and memo-stub fields.
+Other versions and field types are rejected or reported, not guessed.
+Compatibility beyond the tested files is not claimed; see
+[docs/dbf-parser-compatibility.md](docs/dbf-parser-compatibility.md).
+
 ## The Seven-Stage Workflow
 
 1. **Load** — Import supported legacy DBF files or load synthetic data.
@@ -35,6 +58,49 @@ LaunchForge AI focuses on those safeguards.
 
 The interface includes a How It Works guide and a cinematic
 launch animation.
+
+## Deterministic Reconciliation and Exceptions
+
+Reconciliation uses integer minor units only. For each supplier it
+computes purchases minus payments minus supplier credits, checks that
+supplier balances add up to the overall outstanding figure, and counts
+purchases as fully settled, partially settled, unpaid or over-settled.
+
+It reports exceptions such as negative balances (credit surplus),
+over-settled purchases, duplicate or missing keys, malformed amounts
+and deleted records. Figures that cannot be computed are shown as
+"Not computed" rather than estimated.
+
+In the synthetic dataset this surfaces two expected exceptions:
+a negative balance for SUP00024 and an over-settled purchase PUR00021,
+both with a credit surplus of 36220 minor units.
+
+## Currency Display
+
+Money is stored and calculated as integer minor units. The bundled
+synthetic dataset is a fictional USD demo ledger, so it is shown with a
+`$` symbol. Files you upload carry no trusted currency metadata, so
+their amounts are shown without a currency symbol and the report marks
+the currency `UNVERIFIED`. Per-file currency codes and currencies with
+other than two decimal places are not yet supported.
+
+## Human Approval and Commit
+
+Reviewing the reconciliation, approving the migration and committing it
+are three separate actions. Approval requires typing `APPROVE MIGRATION`
+exactly (case-sensitive) and is bound to the reconciled data, so any
+change to the sources or mappings invalidates it. Nothing is written
+until you click Commit. Status messages follow the actual stage:
+review acknowledged, approval recorded, commit running, committed,
+duplicate import, or failed.
+
+## Atomic Local Migration and Duplicate Prevention
+
+Commit writes to a browser-local IndexedDB database in one transaction,
+then reads the records back to verify them. Each import has an identity
+derived from SHA-256 hashes of the source files and the confirmed
+mappings. Importing the same data again is detected as a duplicate and
+writes no new records. A failed transaction is rolled back.
 
 ## Demonstration Data
 
@@ -70,7 +136,10 @@ records were accurate or complete.
 
 ## AI Assistance
 
-AI-assisted mapping is optional and opt-in.
+AI-assisted mapping is optional and opt-in. It talks only to a model on
+your own machine (Ollama at `localhost:11434`) and sends field names,
+types, lengths and decimal counts, never record values. See
+[docs/ai-data-minimization.md](docs/ai-data-minimization.md).
 
 The deterministic workflow remains usable without an AI provider.
 
@@ -108,9 +177,18 @@ backup or production-grade disaster recovery.
 - IndexedDB
 - Vitest
 - React Testing Library
-- Additional testing tools, including fast-check
+- fast-check for seeded invariant tests
 
 The synthetic demonstration does not require a hosted database.
+
+## Security Headers
+
+`public/_headers` defines Cloudflare Pages response headers
+(Content-Security-Policy, a stricter report-only policy,
+Strict-Transport-Security, Permissions-Policy, X-Frame-Options and
+others). They are configured and tested locally; they have not yet been
+verified on the deployed site. Details and trade-offs are in
+[docs/security-headers.md](docs/security-headers.md).
 
 ## Running Locally
 
@@ -142,7 +220,11 @@ Run the quality gates:
 At Git checkpoint `06f7e82`, the complete automated
 regression passed 607 tests across 29 test files.
 
-These results apply to that verified checkpoint.
+The final hardening candidate passed 637 automated tests across
+34 test files in independent milestone 06B-07-41, including
+30 additional tests. The enhanced local browser workflow and
+database audit also passed at 06B-07-42-R1.
+These results apply to the checkpoints named, not to future changes.
 
 ## How Kiro Was Used
 
@@ -154,6 +236,16 @@ The repository includes the original project specification:
 - [Requirements](.kiro/specs/legacy-revival-mvp/requirements.md)
 - [Architecture and design](.kiro/specs/legacy-revival-mvp/design.md)
 - [Implementation tasks](.kiro/specs/legacy-revival-mvp/tasks.md)
+
+A second, focused specification covers the final hardening work:
+
+- [Final hardening requirements](.kiro/specs/final-competition-hardening/requirements.md)
+- [Design and traceability](.kiro/specs/final-competition-hardening/design.md)
+- [Tasks](.kiro/specs/final-competition-hardening/tasks.md)
+
+Project steering lives in `.kiro/steering/`. What can be verified about
+Kiro's role is recorded in
+[docs/kiro-engineering-evidence.md](docs/kiro-engineering-evidence.md).
 
 Kiro-assisted work contributed to the project requirements,
 architecture and multiple implementation milestones.
@@ -176,12 +268,19 @@ using any migration output operationally.
 
 This project is a hackathon MVP.
 
-- It is not a complete POS or ERP replacement.
+- It is not a complete POS or ERP replacement, and not a production
+  financial system.
+- Currency is verified only for the bundled synthetic dataset; other
+  data has no currency identity, and a two-decimal minor-unit scale is
+  assumed.
+- Security headers are not yet verified on the live deployment, and no
+  claim of absolute security or privacy is made.
 - DBF support depends on implemented parser compatibility.
 - Real-world migration compatibility is not universally established.
 - Synthetic results are not production validation.
 - Optional AI recommendations require human review.
-- Browser-local data is not an off-device backup.
+- Browser-local data is not an off-device backup or a production-grade
+  backup system. Clearing site data removes it.
 - Additional validation is required before operational cutover.
 
 ## Competition
@@ -194,8 +293,7 @@ human-controlled migration.
 
 ## License
 
-The original project source is prepared for release under
-the MIT License, subject to final publication approval.
+This project is released under the MIT License.
 
 See [LICENSE](LICENSE).
 

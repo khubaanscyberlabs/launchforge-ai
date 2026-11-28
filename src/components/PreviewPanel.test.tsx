@@ -138,7 +138,7 @@ describe('side-by-side display and money', () => {
     const { unmount } = render(
       <PreviewPanel files={[neg]} confirmations={mapOf(confirmFile(neg))} />
     )
-    expect(screen.getByText('-1250 → -$12.50')).toBeInTheDocument()
+    expect(screen.getByText('-1250 → -12.50')).toBeInTheDocument()
     unmount()
     const major = makeFile(
       'maj.dbf',
@@ -148,7 +148,7 @@ describe('side-by-side display and money', () => {
     render(
       <PreviewPanel files={[major]} confirmations={mapOf(confirmFile(major, 'major-units'))} />
     )
-    expect(screen.getByText('115 → $1.15')).toBeInTheDocument()
+    expect(screen.getByText('115 → 1.15')).toBeInTheDocument()
   })
 })
 
@@ -490,8 +490,8 @@ describe('App integration: handoff and invalidation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm denomination' }))
     fireEvent.click(confirmBtn())
     await screen.findByTestId('source-pane')
-    expect(screen.getByText('125000 → $1,250.00')).toBeInTheDocument()
-    expect(screen.getByText('75050 → $750.50')).toBeInTheDocument()
+    expect(screen.getByText('125000 → 1,250.00')).toBeInTheDocument()
+    expect(screen.getByText('75050 → 750.50')).toBeInTheDocument()
   })
 
   it('renders a 120-record preview within the 3 second budget after confirmation', async () => {

@@ -6,7 +6,12 @@ import PreviewPanel from './components/PreviewPanel'
 import ReconciliationDashboard from './components/ReconciliationDashboard'
 import ApprovalGate from './components/ApprovalGate'
 import AuditTrailPanel from './components/AuditTrailPanel'
-import { initialWorkflowState, workflowReducer } from './services/approvalGate'
+import {
+  evaluateApprovalEligibility,
+  initialWorkflowState,
+  isApprovalCurrent,
+  workflowReducer
+} from './services/approvalGate'
 import type {
   MigrationCommitAdapter,
   MigrationCommitResult,
@@ -14,6 +19,7 @@ import type {
 } from './types/approval'
 import {
   describeCommitResult,
+  deriveWorkflowStage,
   evaluateCommitEligibility,
   sourcesForRun
 } from './services/commitWorkflow'
@@ -198,6 +204,20 @@ function App({ commitAdapter }: AppProps = {}) {
     approval: workflow.approval,
     sourceBytes: liveSourceBytes,
     commit: workflow.commit
+  })
+  const approvalEligibility = evaluateApprovalEligibility({
+    files: parsedFiles,
+    confirmations: liveConfirmations,
+    run: workflow.run
+  })
+  const workflowStage = deriveWorkflowStage({
+    reviewed: workflow.run?.reviewed ?? false,
+    approved: isApprovalCurrent(workflow.approval, approvalEligibility),
+    commit: workflow.commit,
+    commitForCurrent:
+      workflow.commit.status !== 'idle' &&
+      workflow.commit.bindingKey !== null &&
+      workflow.commit.bindingKey === approvalEligibility.bindingKey
   })
 
   /**
@@ -441,6 +461,7 @@ function App({ commitAdapter }: AppProps = {}) {
             withdrawn={workflow.runWithdrawn}
             onRunCompleted={onRunCompleted}
             onReviewChange={onReviewChange}
+            stage={workflowStage}
           />
           <div
             id="launchforge-nav-approve"

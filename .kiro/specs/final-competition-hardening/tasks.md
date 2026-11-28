@@ -1,0 +1,26 @@
+# Implementation Tasks: Final Competition Hardening
+
+- [x] 1. Read `legacy-revival-mvp` requirements, design, tasks and `.config.kiro`; confirm branch and baseline `baa31dc`; record SHA-256 of the five DBF files. (Prerequisite for all tasks.)
+- [x] 2. State-aware workflow wording (R1)
+  - [x] 2.1 Add `deriveWorkflowStage` and `WORKFLOW_STAGE_TEXT` to `commitWorkflow.ts`
+  - [x] 2.2 Use them in `ApprovalGate.tsx`, `ReconciliationDashboard.tsx` and `App.tsx`
+  - [x] 2.3 Replace the stale "Not active yet: commit pending storage integration" target text
+  - [x] 2.4 Add `WorkflowStateMessages.test.tsx`; update the one existing assertion that matched the stale text
+- [x] 3. Currency semantics (R2)
+  - [x] 3.1 Add `resolveCurrencyIdentity` and `SYMBOL_FREE_CURRENCY`
+  - [x] 3.2 Apply to dashboard, approval summary and report
+  - [x] 3.3 Add `currencySemantics.test.ts`
+  - [ ] 3.4 DEFERRED: per-table currency code and minor-unit exponent in mapping confirmation (data-model change)
+  - [x] 3.5 Preview cells use the symbol-free format unless the table is the verified bundled dataset (`buildPreview`); five existing manual-upload assertions updated from `$` to no symbol
+- [x] 4. Form-field identity (R3)
+  - [x] 4.1 Add id and name to controls in the six components
+  - [x] 4.2 Add `FormFieldIdentity.test.tsx`
+  - [x] 4.3 Independent local Chrome re-audit: no issues displayed; 35 rendered controls checked at 06B-07-42-R1.
+- [x] 5. Security headers (R4)
+  - [x] 5.1 Add `public/_headers`, `docs/security-headers.md`
+  - [x] 5.2 Add `securityHeaders.test.ts`; verify `dist/_headers` after build
+  - [ ] 5.3 PENDING: deploy and verify served headers; observe the report-only policy in a real browser; then consider promoting it
+  - [x] 5.4 JSON report download verified in the enhanced local browser workflow using the proposed response headers. Hosted verification remains pending.
+- [x] 6. Property tests (R5): `invariants.property.test.ts`
+- [x] 7. README and `docs/kiro-engineering-evidence.md`; project steering `.kiro/steering/architecture-invariants.md`
+- [x] 8. Local verification: type-check, lint, full tests, build, `git diff --check`, DBF hashes, source maps, dependencies

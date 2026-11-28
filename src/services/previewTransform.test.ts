@@ -244,7 +244,7 @@ describe('monetary edge cases', () => {
   it('preserves negative minor-unit amounts exactly', () => {
     const [row] = run(['    -1250'])
     expect(row.transformedValues.payAmt.value).toBe('-1250')
-    expect(row.transformedValues.payAmt.display).toBe('-1250 → -$12.50')
+    expect(row.transformedValues.payAmt.display).toBe('-1250 → -12.50')
     expect(row.hasNullTransformation).toBe(false)
   })
 
@@ -290,7 +290,7 @@ describe('monetary edge cases', () => {
       '-1234',
       null
     ])
-    expect(rows[0].transformedValues.payAmt.display).toBe('125000 → $1,250.00')
+    expect(rows[0].transformedValues.payAmt.display).toBe('125000 → 1,250.00')
     expect(rows[4].transformedValues.payAmt.error).toMatch(/Precision loss/)
     expect(rows[4].hasNullTransformation).toBe(true)
   })

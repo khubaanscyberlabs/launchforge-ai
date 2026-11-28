@@ -30,6 +30,12 @@ export const DEFAULT_CURRENCY: CurrencyConfig = {
   minorUnitMultiplier: 100
 }
 
+/**
+ * Same exact minor-unit arithmetic with no currency symbol. Used where the currency of the data is
+ * not verified, so no symbol is invented. Scale (2 decimals) is still an assumption of this display.
+ */
+export const SYMBOL_FREE_CURRENCY: CurrencyConfig = { ...DEFAULT_CURRENCY, symbol: '' }
+
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER)
 
 export interface PreviewCell {
@@ -139,7 +145,11 @@ function parseIsoDate(raw: string): Parsed {
   return { ok: true, value: `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}` }
 }
 
-function transformCell(record: DBFRecord, mapping: FieldMapping): PreviewCell {
+function transformCell(
+  record: DBFRecord,
+  mapping: FieldMapping,
+  currency: CurrencyConfig
+): PreviewCell {
   const legacy = mapping.legacyField
   const raw = record.rawValues[legacy.name] ?? ''
   const blank = raw.trim() === ''
@@ -186,11 +196,15 @@ function transformCell(record: DBFRecord, mapping: FieldMapping): PreviewCell {
         const conversion = mapping.monetary?.conversion
         if (conversion === 'multiply-by-100') {
           const p = convertMajorToMinor(raw)
-          return p.ok ? result(p.value, `${p.value} → ${formatMinorUnits(p.value)}`) : fail(p.error)
+          return p.ok
+            ? result(p.value, `${p.value} → ${formatMinorUnits(p.value, currency)}`)
+            : fail(p.error)
         }
         if (conversion === 'none') {
           const p = parseExactInteger(raw)
-          return p.ok ? result(p.value, `${p.value} → ${formatMinorUnits(p.value)}`) : fail(p.error)
+          return p.ok
+            ? result(p.value, `${p.value} → ${formatMinorUnits(p.value, currency)}`)
+            : fail(p.error)
         }
         return fail('Monetary conversion is blocked')
       }
@@ -200,6 +214,15 @@ function transformCell(record: DBFRecord, mapping: FieldMapping): PreviewCell {
     default:
       return fail('Unsupported target type')
   }
+}
+
+/** True when the file is the bundled synthetic dataset and every monetary field matched its schema. */
+function isVerifiedSyntheticTable({ file, table }: ConfirmedMapping): boolean {
+  const monetary = table.fields.filter(f => f.mapping.role === 'monetary')
+  return (
+    file.origin === 'bundled-synthetic' &&
+    monetary.every(f => f.mapping.monetary?.denominationSource === 'synthetic-schema-match')
+  )
 }
 
 /**
@@ -216,6 +239,9 @@ export function buildPreview(confirmed: ConfirmedMapping): PreviewResult {
     throw new Error('Monetary denomination is not confirmed')
   }
   const mappings = table.fields.map(f => f.mapping)
+  // Only the trusted bundled synthetic dataset has a verified currency (fictional USD). Anything
+  // else is shown without a symbol; the integer values are identical either way.
+  const currency = isVerifiedSyntheticTable(confirmed) ? DEFAULT_CURRENCY : SYMBOL_FREE_CURRENCY
   const rows: PreviewRow[] = []
   let deletedExcluded = 0
 
@@ -230,7 +256,7 @@ export function buildPreview(confirmed: ConfirmedMapping): PreviewResult {
       sourceValues[mapping.legacyField.name] = (
         record.rawValues[mapping.legacyField.name] ?? ''
       ).trim()
-      transformedValues[mapping.modernName] = transformCell(record, mapping)
+      transformedValues[mapping.modernName] = transformCell(record, mapping, currency)
     }
     rows.push({
       id: record.index,

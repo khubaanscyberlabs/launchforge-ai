@@ -27,8 +27,13 @@ import type {
 } from '@/types/reconciliation'
 import { tableSignature } from './mappingEditor'
 import { syntheticDenomination } from './mappingEngine'
-import { DEFAULT_CURRENCY, buildPreview, formatMinorUnits } from './previewTransform'
-import type { PreviewCell } from './previewTransform'
+import {
+  DEFAULT_CURRENCY,
+  SYMBOL_FREE_CURRENCY,
+  buildPreview,
+  formatMinorUnits
+} from './previewTransform'
+import type { CurrencyConfig, PreviewCell } from './previewTransform'
 
 export const RECON_TABLES: readonly ReconTable[] = [
   'products',
@@ -799,20 +804,52 @@ function fnv1a64(text: string): string {
   return hash.toString(16).padStart(16, '0')
 }
 
-const fmt = (v: number | null): string | null => (v === null ? null : formatMinorUnits(v))
+/**
+ * Currency identity is separate from denomination and minor-unit scale. A denomination (minor or
+ * major units) says how stored numbers relate to the base unit; it never says which currency that
+ * is. The only source of a verified currency is the trusted bundled synthetic dataset, whose
+ * schema declares a fictional USD demo ledger. Anything else (uploads, user-confirmed files, a
+ * mix) has no trusted currency metadata, so no code or symbol is attached.
+ */
+export interface CurrencyIdentity {
+  verified: boolean
+  /** 'USD' only for the verified bundled synthetic ledger; null when unverified. */
+  code: 'USD' | null
+  display: CurrencyConfig
+}
+
+export function resolveCurrencyIdentity(audits: readonly TableAudit[]): CurrencyIdentity {
+  const verified =
+    RECON_TABLES.every(t => audits.some(a => a.table === t)) &&
+    audits.every(
+      a => a.fileOrigin === 'bundled-synthetic' && a.denominationSource === 'synthetic-schema-match'
+    )
+  return verified
+    ? { verified: true, code: 'USD', display: DEFAULT_CURRENCY }
+    : { verified: false, code: null, display: SYMBOL_FREE_CURRENCY }
+}
+
+const fmtWith =
+  (currency: CurrencyConfig) =>
+  (v: number | null): string | null =>
+    v === null ? null : formatMinorUnits(v, currency)
 
 /** Builds a plain-JSON report. The timestamp is supplied by the caller so output is deterministic. */
 export function generateReconciliationReport(
   result: ReconciliationResult,
   timestamp: string
 ): ReconciliationReport {
+  const identity = resolveCurrencyIdentity(result.tableAudits)
+  const fmt = fmtWith(identity.display)
   const body = {
     reportVersion: 1 as const,
     timestamp,
     currency: {
-      code: 'USD',
+      code: identity.code ?? 'UNVERIFIED',
       minorUnitsPerUnit: DEFAULT_CURRENCY.minorUnitMultiplier,
-      note: 'All amounts are integer minor units. Formatted strings are display only.'
+      note: identity.verified
+        ? 'All amounts are integer minor units. Formatted strings are display only.'
+        : 'All amounts are integer minor units. The currency of this data is unverified: no trusted currency metadata exists, and no symbol is applied. The 100 minor units per unit scale is a display assumption. Formatted strings are display only.'
     },
     status: result.status,
     blockers: result.blockers,

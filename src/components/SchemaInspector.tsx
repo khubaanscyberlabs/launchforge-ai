@@ -154,6 +154,7 @@ export default function SchemaInspector({ files, onClear }: SchemaInspectorProps
         </label>
         <select
           id={`${uid}-file`}
+          name="inspect-file"
           value={metadata.fileName}
           onChange={event => {
             setSelected(event.currentTarget.value)

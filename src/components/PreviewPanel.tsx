@@ -211,7 +211,9 @@ export default function PreviewPanel({ files, confirmations }: PreviewPanelProps
       </h2>
       <p className="mt-1 text-sm text-slate-600">
         Read-only preview of the confirmed mapping, held in browser memory. Nothing is stored,
-        approved or migrated. Currency formatting such as 1250 → $12.50 is display only.
+        approved or migrated. Amount formatting is display only: the bundled synthetic dataset shows
+        its fictional USD symbol (1250 → $12.50); other files show 1250 → 12.50 because their
+        currency is unverified.
       </p>
 
       <div className="mt-4">
@@ -220,6 +222,7 @@ export default function PreviewPanel({ files, confirmations }: PreviewPanelProps
         </label>
         <select
           id={`${uid}-table`}
+          name="preview-table"
           value={file.fileName}
           onChange={e => {
             setSelectedName(e.currentTarget.value)
@@ -283,6 +286,8 @@ export default function PreviewPanel({ files, confirmations }: PreviewPanelProps
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <label className="flex items-center gap-2 text-sm text-slate-900">
               <input
+                id={`${uid}-only-nulls`}
+                name="only-null-rows"
                 type="checkbox"
                 checked={onlyNulls}
                 aria-controls={`${uid}-panes`}

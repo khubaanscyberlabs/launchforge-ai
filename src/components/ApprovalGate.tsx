@@ -8,9 +8,15 @@ import {
   isApprovalCurrent,
   validateConfirmationPhrase
 } from '@/services/approvalGate'
-import { formatMinorUnits } from '@/services/previewTransform'
+import {
+  formatMinorUnits,
+  DEFAULT_CURRENCY,
+  SYMBOL_FREE_CURRENCY
+} from '@/services/previewTransform'
 import type { CommitState } from '@/services/approvalGate'
+import { resolveCurrencyIdentity } from '@/services/reconciliation'
 import { DEMO_STORE_DESTINATION } from '@/services/commitWorkflow'
+import { WORKFLOW_STAGE_TEXT, deriveWorkflowStage } from '@/services/commitWorkflow'
 import type { CommitEligibility, CommitResultView } from '@/services/commitWorkflow'
 import type { ReconciliationRun, RecordedApproval } from '@/types/approval'
 import type { ReconTable } from '@/types/reconciliation'
@@ -48,8 +54,10 @@ const STATUS_LABEL: Record<string, string> = {
   blocked: 'Blocked'
 }
 
-const money = (v: number | null) =>
-  v === null ? 'Not computed' : `${v} minor units (${formatMinorUnits(v)})`
+const money = (v: number | null, verifiedCurrency: boolean) =>
+  v === null
+    ? 'Not computed'
+    : `${v} minor units (${formatMinorUnits(v, verifiedCurrency ? DEFAULT_CURRENCY : SYMBOL_FREE_CURRENCY)})`
 
 const COUNT_TABLES: ReconTable[] = [
   'products',
@@ -196,6 +204,13 @@ export default function ApprovalGate({
     commit.bindingKey !== null &&
     commit.bindingKey === eligibility.bindingKey
   const phraseMatches = validateConfirmationPhrase(phrase)
+  const stage = deriveWorkflowStage({
+    reviewed: run?.reviewed ?? false,
+    approved,
+    commit,
+    commitForCurrent
+  })
+  const stageText = WORKFLOW_STAGE_TEXT[stage]
 
   // Recording approval removes the phrase input; keep keyboard focus inside the dialog.
   useEffect(() => {
@@ -274,6 +289,7 @@ export default function ApprovalGate({
     reviewed.bindingKey === eligibility.bindingKey &&
     reviewed.runId === run?.id
   const summary = run && eligibility.bindingKey && stillReviewed ? buildMigrationSummary(run) : null
+  const verifiedCurrency = run ? resolveCurrencyIdentity(run.result.tableAudits).verified : false
 
   return (
     <section
@@ -292,19 +308,19 @@ export default function ApprovalGate({
       <p
         role="status"
         data-approval-state={
-          approved ? 'approved-not-committed' : eligibility.eligible ? 'eligible' : 'not-eligible'
+          approved
+            ? stage === 'approval-recorded'
+              ? 'approved-not-committed'
+              : `approved-${stage}`
+            : eligibility.eligible
+              ? 'eligible'
+              : 'not-eligible'
         }
         data-commit-state={commit.status}
         className="mt-3 text-sm font-medium text-slate-900"
       >
         {approved
-          ? `Approval: recorded in session memory for the current reconciliation. Not persisted. ${
-              committing
-                ? 'Migration commit: in progress.'
-                : commitForCurrent && commitResult
-                  ? `Migration commit: ${commitResult.title.toLowerCase()}.`
-                  : 'Migration commit: not performed.'
-            }`
+          ? `Approval: recorded in session memory for the current reconciliation. Not persisted. ${stageText.commitLine}`
           : eligibility.eligible
             ? 'Approval: not yet given. You can open the approval summary.'
             : 'Approval: not available.'}
@@ -390,20 +406,28 @@ export default function ApprovalGate({
                     </dd>
                   </div>
                   <div>
+                    <dt className="text-slate-600">Currency</dt>
+                    <dd>
+                      {verifiedCurrency
+                        ? 'Fictional USD demo ledger (bundled synthetic dataset)'
+                        : 'Unverified: no trusted currency metadata, no symbol shown'}
+                    </dd>
+                  </div>
+                  <div>
                     <dt className="text-slate-600">Total purchases</dt>
-                    <dd>{money(summary.totals.totalPurchases)}</dd>
+                    <dd>{money(summary.totals.totalPurchases, verifiedCurrency)}</dd>
                   </div>
                   <div>
                     <dt className="text-slate-600">Total payments</dt>
-                    <dd>{money(summary.totals.totalPayments)}</dd>
+                    <dd>{money(summary.totals.totalPayments, verifiedCurrency)}</dd>
                   </div>
                   <div>
                     <dt className="text-slate-600">Total supplier credits</dt>
-                    <dd>{money(summary.totals.totalCredits)}</dd>
+                    <dd>{money(summary.totals.totalCredits, verifiedCurrency)}</dd>
                   </div>
                   <div>
                     <dt className="text-slate-600">Outstanding balance</dt>
-                    <dd>{money(summary.totals.outstandingBalance)}</dd>
+                    <dd>{money(summary.totals.outstandingBalance, verifiedCurrency)}</dd>
                   </div>
                   <div>
                     <dt className="text-slate-600">Supplier accounts</dt>
@@ -412,8 +436,8 @@ export default function ApprovalGate({
                   <div>
                     <dt className="text-slate-600">Target</dt>
                     <dd>
-                      {summary.target.description} Not active yet: commit pending storage
-                      integration.
+                      {summary.target.description} Written only by the Commit action, after approval
+                      is recorded.
                     </dd>
                   </div>
                 </dl>
@@ -493,8 +517,7 @@ export default function ApprovalGate({
                     role="status"
                     className="mt-4 rounded-md border border-emerald-700 bg-emerald-50 p-3 text-sm font-medium text-emerald-950"
                   >
-                    Approval recorded in session memory for reconciliation run {summary.runId}. It
-                    is not persisted, and no migration has been committed.
+                    {stageText.dialogApprovalNote(summary.runId)}
                   </p>
                 ) : (
                   <div className="mt-4">
@@ -504,6 +527,7 @@ export default function ApprovalGate({
                     <input
                       ref={phraseRef}
                       id={`${uid}-phrase`}
+                      name="approval-phrase"
                       type="text"
                       autoComplete="off"
                       spellCheck={false}

@@ -105,6 +105,7 @@ export default function MappingEditor({
   // confirmation or edit never carries over to different content. Entries for files that are no
   // longer loaded are dropped on the next update.
   const file = files.find(f => f.fileName === selectedName) ?? files[0]
+  const fileKey = file ? file.fileName.replace(/[^A-Za-z0-9_-]/g, '_') : ''
   const state = (file && states.get(file)) || EMPTY_EDIT_STATE
   const debouncedState = useDebouncedValue(state, NAME_VALIDATION_DEBOUNCE_MS)
 
@@ -281,6 +282,7 @@ export default function MappingEditor({
         </label>
         <select
           id={`${uid}-table`}
+          name="mapping-table"
           value={file.fileName}
           onChange={e => {
             setSelectedName(e.currentTarget.value)
@@ -340,6 +342,7 @@ export default function MappingEditor({
             </label>
             <input
               id={`${uid}-ai-model`}
+              name="ai-model"
               type="text"
               value={aiModel}
               onChange={e => setAiModel(e.currentTarget.value)}
@@ -413,6 +416,7 @@ export default function MappingEditor({
               {(['minor-units', 'major-units'] as const).map(option => (
                 <label key={option} className="flex items-start gap-2 text-sm text-slate-800">
                   <input
+                    id={`${uid}-denom-${option}`}
                     type="radio"
                     name={`${uid}-denom`}
                     value={option}
@@ -495,7 +499,7 @@ export default function MappingEditor({
               const nameErrors = shown.errors.name
               const noteErrors = shown.errors.note
               const unsupported = mapping.status === 'unsupported'
-              const key = `${uid}-${legacy}`
+              const key = `${uid}-${fileKey}-${legacy}`
               return (
                 <tr key={legacy} className="border-b border-slate-200 align-top">
                   <th scope="row" className="p-2 font-mono font-medium">
@@ -514,6 +518,8 @@ export default function MappingEditor({
                   <td className="p-2">{mapping.legacyField.type}</td>
                   <td className="p-2">
                     <input
+                      id={`${key}-name`}
+                      name={`${fileKey}.${legacy}.modernName`}
                       type="text"
                       aria-label={`Modern name for ${legacy}`}
                       value={mapping.modernName}
@@ -533,6 +539,8 @@ export default function MappingEditor({
                   </td>
                   <td className="p-2">
                     <select
+                      id={`${key}-type`}
+                      name={`${fileKey}.${legacy}.targetType`}
                       aria-label={`Target type for ${legacy}`}
                       value={mapping.targetType}
                       disabled={field.allowedTypes.length <= 1}
@@ -556,6 +564,8 @@ export default function MappingEditor({
                   </td>
                   <td className="p-2">
                     <input
+                      id={`${key}-nullable`}
+                      name={`${fileKey}.${legacy}.nullable`}
                       type="checkbox"
                       aria-label={`Nullable for ${legacy}`}
                       checked={mapping.nullable}
@@ -568,6 +578,8 @@ export default function MappingEditor({
                   </td>
                   <td className="p-2">
                     <textarea
+                      id={`${key}-note`}
+                      name={`${fileKey}.${legacy}.transformationNote`}
                       aria-label={`Transformation note for ${legacy}`}
                       value={mapping.transformationNote}
                       rows={3}

@@ -158,3 +158,140 @@ export function describeCommitResult(result: MigrationCommitResult | null): Comm
     isError: true
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// State-aware workflow wording (06B-07-40)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Where the current reconciliation sits in review, approval and commit. Derived only from live
+ * state; it never reads or rewrites audit events, which stay as historical records.
+ */
+export type WorkflowStage =
+  | 'review-pending'
+  | 'review-acknowledged'
+  | 'approval-recorded'
+  | 'commit-running'
+  | 'commit-successful'
+  | 'duplicate-import'
+  | 'commit-failed'
+  | 'commit-verification-failed'
+  | 'commit-outcome-unknown'
+
+export interface WorkflowStageInput {
+  reviewed: boolean
+  /** True only when the recorded approval matches the current data (isApprovalCurrent). */
+  approved: boolean
+  commit: CommitState
+  /** True when the commit attempt was made for the binding key that is current now. */
+  commitForCurrent: boolean
+}
+
+const RESULT_STAGE: Record<CommitResultKind, WorkflowStage> = {
+  committed: 'commit-successful',
+  duplicate: 'duplicate-import',
+  'failed-before-commit': 'commit-failed',
+  'failed-during-transaction': 'commit-failed',
+  'verification-failed-after-commit': 'commit-verification-failed',
+  'duplicate-verification-failed': 'commit-verification-failed',
+  'outcome-unknown': 'commit-outcome-unknown'
+}
+
+export function deriveWorkflowStage(input: WorkflowStageInput): WorkflowStage {
+  if (input.approved && input.commitForCurrent) {
+    if (input.commit.status === 'in-progress') return 'commit-running'
+    if (input.commit.status === 'finished') {
+      return RESULT_STAGE[describeCommitResult(input.commit.result).kind]
+    }
+  }
+  if (input.approved) return 'approval-recorded'
+  return input.reviewed ? 'review-acknowledged' : 'review-pending'
+}
+
+export interface WorkflowStageText {
+  /** Commit clause of the Migration Approval status line. */
+  commitLine: string
+  /** Scope statement under the reconciliation result. Describes the result, not the approval. */
+  reconciliationBanner: string
+  /** Shown after the review checkbox is ticked. */
+  reviewNote: string
+  /** Confirmation inside the approval dialog once approval is recorded. */
+  dialogApprovalNote: (runId: number) => string
+}
+
+const NOT_APPROVAL =
+  'This reconciliation result is a report only; reviewing it is not migration approval.'
+
+export const WORKFLOW_STAGE_TEXT: Record<WorkflowStage, WorkflowStageText> = {
+  'review-pending': {
+    commitLine: 'Migration commit: not performed.',
+    reconciliationBanner:
+      'Migration approval: not performed. This result is not an approved migration.',
+    reviewNote: '',
+    dialogApprovalNote: id => `Approval recorded in session memory for reconciliation run ${id}.`
+  },
+  'review-acknowledged': {
+    commitLine: 'Migration commit: not performed.',
+    reconciliationBanner:
+      'Migration approval: not performed. This result is not an approved migration.',
+    reviewNote: 'Review acknowledged in memory. No migration has been approved or performed.',
+    dialogApprovalNote: id => `Approval recorded in session memory for reconciliation run ${id}.`
+  },
+  'approval-recorded': {
+    commitLine: 'Migration commit: not performed.',
+    reconciliationBanner: `Migration approval: recorded in session memory for this reconciliation. Commit pending. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval has been recorded in this session. The migration commit is pending.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. It is not persisted, and no migration has been committed. Commit pending.`
+  },
+  'commit-running': {
+    commitLine: 'Migration commit: in progress.',
+    reconciliationBanner: `Migration approval: recorded. Commit running. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval has been recorded and the migration commit is running.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. The migration commit is running.`
+  },
+  'commit-successful': {
+    commitLine: 'Migration commit: succeeded and read-back verified.',
+    reconciliationBanner: `Migration approval: recorded. Commit successful. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval was recorded and the migration commit succeeded for this reconciliation.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. The migration commit succeeded; see the result below.`
+  },
+  'duplicate-import': {
+    commitLine: 'Migration commit: duplicate import, no new records written.',
+    reconciliationBanner: `Migration approval: recorded. Duplicate import: an identical import already exists and no new records were written. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval was recorded. The import was a duplicate and no new records were written.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. The commit found an identical existing import and wrote no new records.`
+  },
+  'commit-failed': {
+    commitLine: 'Migration commit: failed. Nothing was written.',
+    reconciliationBanner: `Migration approval: recorded. Commit failed and nothing was written. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval was recorded, but the migration commit failed and nothing was written.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. The commit failed and nothing was written; see the result below.`
+  },
+  'commit-verification-failed': {
+    commitLine:
+      'Migration commit: read-back verification failed. See the result for what was stored.',
+    reconciliationBanner: `Migration approval: recorded. Commit verification failed; see Migration Approval for what was stored. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval was recorded, but read-back verification of the commit failed. See Migration Approval.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. Read-back verification failed; see the result below.`
+  },
+  'commit-outcome-unknown': {
+    commitLine: 'Migration commit: outcome unknown. Do not assume success.',
+    reconciliationBanner: `Migration approval: recorded. Commit outcome unknown. ${NOT_APPROVAL}`,
+    reviewNote:
+      'Review acknowledged in memory. Approval was recorded, but the commit outcome is unknown. Do not assume success.',
+    dialogApprovalNote: id =>
+      `Approval recorded in session memory for reconciliation run ${id}. The commit outcome is unknown; do not assume success.`
+  }
+}
